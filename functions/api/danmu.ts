@@ -1,6 +1,8 @@
 import {
   DANMU_EMPTY_TTL_MS,
   DANMU_HIT_TTL_MS,
+  DANMU_SPARSE_THRESHOLD,
+  DANMU_SPARSE_TTL_MS,
   buildDanmuCacheKey,
   readDanmuCache,
   writeDanmuCache,
@@ -105,7 +107,11 @@ export const onRequestGet: PagesFunction = async (context) => {
     const payload = JSON.stringify(data);
     if (!hadError && cacheKey) {
       const ttlMs =
-        data.comments.length > 0 ? DANMU_HIT_TTL_MS : DANMU_EMPTY_TTL_MS;
+        data.comments.length >= DANMU_SPARSE_THRESHOLD
+          ? DANMU_HIT_TTL_MS
+          : data.comments.length > 0
+          ? DANMU_SPARSE_TTL_MS
+          : DANMU_EMPTY_TTL_MS;
       const writePromise = writeDanmuCache(
         env,
         cacheKey,

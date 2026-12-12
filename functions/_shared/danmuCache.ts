@@ -2,6 +2,8 @@ import { resolveSyncDb, type D1DatabaseLike, type SyncEnv } from "./syncService"
 
 export const DANMU_HIT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 export const DANMU_EMPTY_TTL_MS = 24 * 60 * 60 * 1000;
+export const DANMU_SPARSE_TTL_MS = 24 * 60 * 60 * 1000;
+export const DANMU_SPARSE_THRESHOLD = 50;
 export const MAX_DANMU_CACHE_BYTES = 512_000;
 
 export interface DanmuCacheReadResult {
