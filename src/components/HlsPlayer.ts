@@ -264,7 +264,7 @@ export interface HlsPlayerOptions {
   onTimeUpdate?: (currentTime: number, duration: number) => void;
   onPersistProgress?: (currentTime: number, duration: number) => void;
   onEnded?: () => void;
-  onError?: () => void;
+  onError?: (info?: { established?: boolean }) => void;
   onQualityDetected?: (quality: string) => void;
   hasEpisodeList?: () => boolean;
   hasNextEpisode?: () => boolean;
@@ -329,6 +329,13 @@ export function createHlsPlayer(
   let playbackGen = 0;
   let pendingSeek = options.initialTime ?? 0;
   let initialSeekApplied = false;
+  let playbackEstablished = false;
+  let watchedProgressSec = 0;
+  let lastTrackedTime = -1;
+  let continuousPlayStartMs = 0;
+  let networkErrorRetries = 0;
+  let mediaErrorRetries = 0;
+  let networkRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
   const normalizedSrc = normalizeStreamUrl(options.src);
   const allowProxyFallback = options.allowProxyFallback !== false;
@@ -713,11 +720,38 @@ export function createHlsPlayer(
         ) {
           pendingSeek = 0;
         }
+        if (!video.paused && !video.seeking && video.readyState >= 3) {
+          if (lastTrackedTime >= 0) {
+            const dt = video.currentTime - lastTrackedTime;
+            if (dt > 0 && dt < 2.5) {
+              watchedProgressSec += dt;
+            }
+          }
+          lastTrackedTime = video.currentTime;
+          if (!playbackEstablished && watchedProgressSec >= 4) {
+            playbackEstablished = true;
+          }
+          if (continuousPlayStartMs === 0) {
+            continuousPlayStartMs = Date.now();
+          } else if (Date.now() - continuousPlayStartMs >= 30_000) {
+            networkErrorRetries = 0;
+            mediaErrorRetries = 0;
+            continuousPlayStartMs = Date.now();
+          }
+        }
         options.onTimeUpdate?.(video.currentTime, video.duration || 0);
       }
     },
     { signal }
   );
+  const resetTrackingSegment = () => {
+    lastTrackedTime = -1;
+    continuousPlayStartMs = 0;
+  };
+  video.addEventListener("pause", resetTrackingSegment, { signal });
+  video.addEventListener("waiting", resetTrackingSegment, { signal });
+  video.addEventListener("seeking", resetTrackingSegment, { signal });
+  video.addEventListener("stalled", resetTrackingSegment, { signal });
   video.addEventListener(
     "error",
     () => {
@@ -761,13 +795,21 @@ export function createHlsPlayer(
         useManifestProxy = false;
         void startPlayback();
       } else {
-        options.onError?.();
+        options.onError?.({ established: playbackEstablished });
       }
     },
     { signal }
   );
 
+  const clearNetworkRetryTimer = () => {
+    if (networkRetryTimer !== null) {
+      clearTimeout(networkRetryTimer);
+      networkRetryTimer = null;
+    }
+  };
+
   const destroyHlsInstance = () => {
+    clearNetworkRetryTimer();
     seekPreview?.reset();
     if (hls) {
       try {
@@ -787,6 +829,12 @@ export function createHlsPlayer(
     if (destroyed || !normalizedSrc) return;
     const gen = ++playbackGen;
     initialSeekApplied = false;
+    playbackEstablished = false;
+    watchedProgressSec = 0;
+    lastTrackedTime = -1;
+    continuousPlayStartMs = 0;
+    networkErrorRetries = 0;
+    mediaErrorRetries = 0;
     destroyHlsInstance();
     const effectiveSrc = getEffectiveSrc();
 
@@ -817,7 +865,6 @@ export function createHlsPlayer(
     if (destroyed || gen !== playbackGen) return;
 
     if (Hls && Hls.isSupported()) {
-      let mediaErrorRetries = 0;
       const pLoader = createAdFilterPlaylistLoader(Hls);
       // NOTE: DO NOT raise buffer limits; capped for low-RAM Smart TVs (Samsung Tizen 4.0) to avoid OOM crashes.
       hls = new Hls({
@@ -886,6 +933,8 @@ export function createHlsPlayer(
 
       hls.on(Hls.Events.ERROR, (_, data) => {
         if (destroyed || gen !== playbackGen || !data.fatal) return;
+        continuousPlayStartMs = 0;
+        lastTrackedTime = -1;
         if (
           data.type === Hls.ErrorTypes.NETWORK_ERROR &&
           data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR &&
@@ -913,6 +962,29 @@ export function createHlsPlayer(
           triedBackupProxy = true;
           useBackupProxy = true;
           void startPlayback();
+        } else if (
+          playbackEstablished &&
+          data.type === Hls.ErrorTypes.NETWORK_ERROR &&
+          (data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR ||
+            data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
+            data.details === Hls.ErrorDetails.LEVEL_LOAD_ERROR ||
+            data.details === Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT)
+        ) {
+          if (networkErrorRetries < 3) {
+            const delays = [800, 2000, 4000];
+            const delayMs = delays[networkErrorRetries] ?? 4000;
+            networkErrorRetries++;
+            clearNetworkRetryTimer();
+            networkRetryTimer = setTimeout(() => {
+              networkRetryTimer = null;
+              if (!destroyed && gen === playbackGen && hls) {
+                hls.startLoad();
+              }
+            }, delayMs);
+          } else {
+            destroyHlsInstance();
+            options.onError?.({ established: playbackEstablished });
+          }
         } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
           mediaErrorRetries++;
           if (mediaErrorRetries === 1) {
@@ -924,11 +996,11 @@ export function createHlsPlayer(
             hls?.recoverMediaError();
           } else {
             destroyHlsInstance();
-            options.onError?.();
+            options.onError?.({ established: playbackEstablished });
           }
         } else {
           destroyHlsInstance();
-          options.onError?.();
+          options.onError?.({ established: playbackEstablished });
         }
       });
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
@@ -963,7 +1035,7 @@ export function createHlsPlayer(
         { once: true, signal }
       );
     } else {
-      options.onError?.();
+      options.onError?.({ established: playbackEstablished });
     }
   };
 

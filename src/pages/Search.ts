@@ -1,4 +1,5 @@
 import { api } from "../api";
+import { hasPendingBrowseFocus, tryRestoreBrowseFocus } from "../browseFocus";
 import { createMediaCard } from "../components/MediaCard";
 import { t } from "../i18n";
 import { icons } from "../icons";
@@ -465,6 +466,7 @@ export function mount(container: HTMLElement): ViewCleanup {
       appendGridPlaceholders(frag, placeholderCount);
       grid.appendChild(frag);
       stage.replaceChildren(grid);
+      tryRestoreBrowseFocus(grid);
       return;
     }
 
@@ -637,7 +639,7 @@ export function mount(container: HTMLElement): ViewCleanup {
   }
 
   // Auto-focus empty search input on mount without scrolling container
-  if (query.trim().length === 0 && results.length === 0) {
+  if (query.trim().length === 0 && results.length === 0 && !hasPendingBrowseFocus()) {
     focusInputWithoutScroll();
   }
 

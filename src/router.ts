@@ -1,3 +1,4 @@
+import { setPendingBrowseFocus } from "./browseFocus";
 import { mount as mountHistory } from "./pages/History";
 import { mount as mountHome, type ViewCleanup } from "./pages/Home";
 import { mount as mountPlayer } from "./pages/Player";
@@ -93,9 +94,25 @@ export function navigate(path: string, opts?: NavigateOptions): void {
     return;
   }
 
+  setPendingBrowseFocus(null);
+
   if (opts?.replace) {
     window.history.replaceState({ idx: currentHistoryIdx }, "", nextFull);
   } else {
+    if (
+      !window.location.pathname.startsWith("/player/") &&
+      url.pathname.startsWith("/player/")
+    ) {
+      window.history.replaceState(
+        {
+          ...(window.history.state || {}),
+          idx: currentHistoryIdx,
+          browseFocus: url.pathname,
+        },
+        "",
+        curFull
+      );
+    }
     currentHistoryIdx += 1;
     window.history.pushState({ idx: currentHistoryIdx }, "", nextFull);
   }
@@ -169,6 +186,13 @@ export function initRouter(
     (e) => {
       currentHistoryIdx =
         e.state && typeof e.state.idx === "number" ? e.state.idx : 0;
+      const focusHref =
+        !window.location.pathname.startsWith("/player/") &&
+        e.state &&
+        typeof e.state.browseFocus === "string"
+          ? e.state.browseFocus
+          : null;
+      setPendingBrowseFocus(focusHref);
       renderCurrentRoute();
     },
     { signal }

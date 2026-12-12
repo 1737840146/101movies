@@ -1,4 +1,5 @@
 import { api } from "../api";
+import { tryRestoreBrowseFocus } from "../browseFocus";
 import {
   createDomainMoveCard,
   openDomainMoveModal,
@@ -370,6 +371,7 @@ export function mount(container: HTMLElement): ViewCleanup {
     });
     appendGridPlaceholders(frag, placeholderCount);
     grid.replaceChildren(frag);
+    tryRestoreBrowseFocus(grid);
   }
 
   function loadMovies(cat: string): Promise<void> {
