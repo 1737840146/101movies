@@ -515,9 +515,9 @@ function getDailySyncLimitMessage(): string {
 
 export async function requestSyncCode(
   signal?: AbortSignal,
-  opts?: { forceFresh?: boolean; bypassLocalCache?: boolean }
+  opts?: { forceFresh?: boolean; bypassLocalCache?: boolean; renewCode?: string }
 ): Promise<SyncCodeResponse> {
-  if (!opts?.forceFresh && !opts?.bypassLocalCache) {
+  if (!opts?.forceFresh && !opts?.bypassLocalCache && !opts?.renewCode) {
     const cached = getCachedActiveSyncCode(REUSABLE_SYNC_CODE_MIN_TTL_MS);
     if (cached) {
       return cached;
@@ -528,13 +528,18 @@ export async function requestSyncCode(
   const history = readJsonArray(WATCH_HISTORY_KEY);
   const saved = readJsonArray(WATCH_LATER_KEY);
 
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (existingGroupId) {
+    headers.Authorization = `Bearer ${existingGroupId}`;
+  }
+
   const { res, quotaOrUnavailable, offline } = await syncFetch(
     "/api/sync/code",
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
-        groupId: existingGroupId,
+        ...(opts?.renewCode ? { renewCode: opts.renewCode } : {}),
         history,
         saved,
       }),
@@ -590,8 +595,11 @@ export async function checkPendingGroupPaired(
   if (!pendingGroupId || isDeviceSynced()) return isDeviceSynced();
   try {
     const { res, quotaOrUnavailable, offline } = await syncFetch(
-      `/api/sync/state?groupId=${encodeURIComponent(pendingGroupId)}`,
-      { cache: "no-store" },
+      "/api/sync/state",
+      {
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${pendingGroupId}` },
+      },
       signal
     );
     if (quotaOrUnavailable && !offline) {
@@ -709,10 +717,13 @@ export async function pullSyncState(force = false): Promise<boolean> {
   pullPromise = (async () => {
     try {
       const since = getLocalUpdatedAt();
-      const qs = since > 0 ? `&since=${since}` : "";
+      const qs = since > 0 ? `?since=${since}` : "";
       const { res, quotaOrUnavailable, offline } = await syncFetch(
-        `/api/sync/state?groupId=${encodeURIComponent(groupId)}${qs}`,
-        { cache: "no-store" }
+        `/api/sync/state${qs}`,
+        {
+          cache: "no-store",
+          headers: { Authorization: `Bearer ${groupId}` },
+        }
       );
       lastPullAt = Date.now();
       if (quotaOrUnavailable && !offline) {
@@ -791,10 +802,12 @@ export async function pushSyncState(opts: PushSyncOptions): Promise<boolean> {
       "/api/sync/state",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${groupId}`,
+        },
         keepalive: Boolean(opts.keepalive),
         body: JSON.stringify({
-          groupId,
           history: effectiveHistory,
           saved: effectiveSaved,
           historyMode: effectiveHistoryMode,

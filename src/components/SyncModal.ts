@@ -38,6 +38,7 @@ export function openSyncModal(onClose: () => void): SyncModalController {
   let pairError = "";
   let confirmingStop = false;
   let codeExpired = false;
+  let renewingCode = false;
   let autoRenewCount = 0;
   const MAX_AUTO_RENEWALS = 2;
   let codeFetchAc: AbortController | null = null;
@@ -312,6 +313,7 @@ export function openSyncModal(onClose: () => void): SyncModalController {
 
     loadingCode = true;
     codeExpired = false;
+    renewingCode = false;
     codeError = "";
     updateCountdownAndCode();
 
@@ -471,7 +473,32 @@ export function openSyncModal(onClose: () => void): SyncModalController {
     if (signal.aborted || loadingCode || codeError || codeExpired || !expiresAt) {
       return;
     }
-    if (Date.now() >= expiresAt) {
+    const remainingMs = expiresAt - Date.now();
+    if (
+      remainingMs > 0 &&
+      remainingMs <= 45_000 &&
+      !renewingCode &&
+      autoRenewCount < MAX_AUTO_RENEWALS &&
+      document.visibilityState !== "hidden" &&
+      /^\d{4}$/.test(code)
+    ) {
+      renewingCode = true;
+      void requestSyncCode(signal, { renewCode: code })
+        .then((res) => {
+          renewingCode = false;
+          if (signal.aborted) return;
+          autoRenewCount++;
+          code = res.code;
+          pendingGroupId = res.groupId;
+          expiresAt = res.expiresAt;
+          codeExpired = false;
+          updateCountdownAndCode();
+        })
+        .catch(() => {
+          renewingCode = false;
+        });
+    }
+    if (remainingMs <= 0) {
       clearCachedActiveSyncCode();
       if (autoRenewCount < MAX_AUTO_RENEWALS) {
         autoRenewCount++;

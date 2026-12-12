@@ -3,7 +3,6 @@ import {
   buildVodProxyUrl,
   getBackupVodProxyUrl,
   isBackupApiActive,
-  signVodProxyUrl,
 } from "../api";
 import { stripM3u8Ads } from "../m3u8Filter";
 import type { DanmakuTuple } from "../types";
@@ -254,6 +253,7 @@ export function preloadHlsLibrary(): Promise<typeof HlsType | null> {
 
 export interface HlsPlayerOptions {
   src: string;
+  proxyAuth?: string;
   initialTime?: number;
   isAnimation?: boolean;
   danmakuEnabled?: boolean;
@@ -361,15 +361,19 @@ export function createHlsPlayer(
 
   const getEffectiveSrc = () => {
     if (useBackupProxy) {
-      const backupUrl = getBackupVodProxyUrl(normalizedSrc, "manifest");
+      const backupUrl = getBackupVodProxyUrl(
+        normalizedSrc,
+        "manifest",
+        options.proxyAuth
+      );
       if (backupUrl) return backupUrl;
     }
     if ((useManifestProxy || useHttpManifestProxy) && !isMp4) {
-      return buildVodProxyUrl(normalizedSrc, "manifest");
+      return buildVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth);
     }
     if (isHttpOnHttps) {
       return allowProxyFallback && !isMp4
-        ? buildVodProxyUrl(normalizedSrc, "manifest")
+        ? buildVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
         : normalizedSrc.replace(/^http:\/\//i, "https://");
     }
     return normalizedSrc;
@@ -786,7 +790,7 @@ export function createHlsPlayer(
         !isMp4 &&
         !alreadyProxied &&
         video.canPlayType("application/vnd.apple.mpegurl") &&
-        getBackupVodProxyUrl(normalizedSrc)
+        getBackupVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
       ) {
         triedBackupManifest = true;
         pendingSeek = video.currentTime || pendingSeek;
@@ -839,11 +843,8 @@ export function createHlsPlayer(
     const effectiveSrc = getEffectiveSrc();
 
     if (isMp4) {
-      const resolvedSrc = effectiveSrc.includes("/api/vod/proxy")
-        ? await signVodProxyUrl(effectiveSrc, signal)
-        : effectiveSrc;
       if (destroyed || gen !== playbackGen) return;
-      video.src = resolvedSrc;
+      video.src = effectiveSrc;
       if (typeof video.load === "function") {
         video.load();
       }
@@ -955,7 +956,7 @@ export function createHlsPlayer(
           !useBackupProxy &&
           !triedBackupProxy &&
           !isBackupApiActive() &&
-          getBackupVodProxyUrl(normalizedSrc, "manifest")
+          getBackupVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
         ) {
           pendingSeek = video.currentTime || pendingSeek;
           destroyHlsInstance();
@@ -1005,21 +1006,18 @@ export function createHlsPlayer(
       });
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
       const backupManifestUrl = useBackupManifest
-        ? getBackupVodProxyUrl(normalizedSrc)
+        ? getBackupVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
         : null;
       if (useDirectNativeHls) {
         triedDirectNative = true;
       }
-      const rawNativeSrc = useDirectNativeHls
+      const resolvedNativeSrc = useDirectNativeHls
         ? normalizedSrc
         : backupManifestUrl
         ? backupManifestUrl
         : useManifestProxy || alreadyProxied
         ? effectiveSrc
-        : buildVodProxyUrl(normalizedSrc, "manifest");
-      const resolvedNativeSrc = rawNativeSrc.includes("/api/vod/proxy")
-        ? await signVodProxyUrl(rawNativeSrc, signal)
-        : rawNativeSrc;
+        : buildVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth);
       if (destroyed || gen !== playbackGen) return;
       video.src = resolvedNativeSrc;
       if (typeof video.load === "function") {

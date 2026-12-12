@@ -3,6 +3,10 @@ import {
   configureVodSitesFromEnv,
   resolveStreamsForMedia,
 } from "../../_shared/tvboxService";
+import {
+  authorizeVodResolveResponse,
+  getVodProxySigningSecret,
+} from "../../_shared/vodProxySign";
 
 export const onRequestGet: PagesFunction = async (context) => {
   const url = new URL(context.request.url);
@@ -65,7 +69,11 @@ export const onRequestGet: PagesFunction = async (context) => {
       : isPastMovie
       ? "public, max-age=3600, s-maxage=43200, stale-while-revalidate=86400"
       : "public, max-age=1800, s-maxage=21600, stale-while-revalidate=86400";
-    return Response.json(resolved, {
+    const authorized = await authorizeVodResolveResponse(
+      resolved,
+      getVodProxySigningSecret(context.env as Record<string, any>)
+    );
+    return Response.json(authorized, {
       headers: {
         "Cache-Control": cacheControl,
       },

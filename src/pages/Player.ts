@@ -2019,6 +2019,7 @@ export function mount(
 
       hlsController = createHlsPlayer(videoWrap, {
         src: derived.activeStreamUrl,
+        proxyAuth: derived.activeEpisodeObj?.proxyAuth,
         initialTime: initialSeekTime,
         isAnimation: isAnimationTitle(details),
         danmakuEnabled: isDanmakuEffectivelyOn(),

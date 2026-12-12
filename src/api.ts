@@ -24,7 +24,7 @@ declare const __VOD_API_VERSION__: string | undefined;
 const VOD_API_VERSION =
   typeof __VOD_API_VERSION__ === "string" && __VOD_API_VERSION__
     ? __VOD_API_VERSION__
-    : "16";
+    : "17";
 
 declare const __TMDB_DETAILS_VERSION__: string | undefined;
 const TMDB_DETAILS_VERSION =
@@ -183,71 +183,30 @@ export function deactivateBackupApi(): void {
 
 export function getBackupVodProxyUrl(
   targetUrl: string,
-  _mode: "full" | "manifest" = "manifest"
+  _mode: "full" | "manifest" = "manifest",
+  proxyAuth?: string
 ): string | null {
   if (isLocalhost()) return null;
   const backupOrigin = getBackupApiOrigin();
   if (!backupOrigin) return null;
+  const authSuffix = proxyAuth ? `&${proxyAuth}` : "";
   return `${backupOrigin}/api/vod/proxy?mode=manifest&url=${encodeURIComponent(
     targetUrl
-  )}`;
+  )}${authSuffix}`;
 }
 
 export function buildVodProxyUrl(
   targetUrl: string,
-  _mode: "full" | "manifest" = "manifest"
+  _mode: "full" | "manifest" = "manifest",
+  proxyAuth?: string
 ): string {
   if (isBackupApiActive()) {
-    const backupProxyUrl = getBackupVodProxyUrl(targetUrl, "manifest");
+    const backupProxyUrl = getBackupVodProxyUrl(targetUrl, "manifest", proxyAuth);
     if (backupProxyUrl) return backupProxyUrl;
   }
   const encoded = encodeURIComponent(targetUrl);
-  return `/api/vod/proxy?mode=manifest&url=${encoded}`;
-}
-
-export async function signVodProxyUrl(
-  proxyUrl: string,
-  signal?: AbortSignal
-): Promise<string> {
-  if (
-    !proxyUrl ||
-    !proxyUrl.includes("/api/vod/proxy") ||
-    /[?&]sig=/.test(proxyUrl)
-  ) {
-    return proxyUrl;
-  }
-
-  const signEndpoint =
-    proxyUrl + (proxyUrl.includes("?") ? "&" : "?") + "sign=1";
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-
-  try {
-    const fetchPromise = fetch(signEndpoint, signal ? { signal } : undefined);
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutId = setTimeout(() => {
-        reject(new Error("Sign timeout"));
-      }, 4000);
-    });
-    const res = await Promise.race([fetchPromise, timeoutPromise]);
-    if (!res.ok) return proxyUrl;
-    const data = (await res.json()) as { url?: unknown };
-    if (
-      typeof data?.url !== "string" ||
-      !data.url.startsWith("/api/vod/proxy")
-    ) {
-      return proxyUrl;
-    }
-    if (/^https?:\/\//i.test(proxyUrl)) {
-      return `${new URL(proxyUrl).origin}${data.url}`;
-    }
-    return data.url;
-  } catch {
-    return proxyUrl;
-  } finally {
-    if (timeoutId !== undefined) {
-      clearTimeout(timeoutId);
-    }
-  }
+  const authSuffix = proxyAuth ? `&${proxyAuth}` : "";
+  return `/api/vod/proxy?mode=manifest&url=${encoded}${authSuffix}`;
 }
 
 function getStorage(kind: "local" | "session"): Storage | null {
@@ -891,6 +850,7 @@ export function prewarmStreamManifests(
   if (!firstM3u8Source) return;
 
   const rawUrl = firstM3u8Source.episodes[0].url;
+  const proxyAuth = firstM3u8Source.episodes[0].proxyAuth;
   const cachedQuality = manifestResolutionCache.get(rawUrl);
   if (cachedQuality) {
     onQuality?.(firstM3u8Source.sourceId, cachedQuality);
@@ -904,7 +864,7 @@ export function prewarmStreamManifests(
     window.location.protocol === "https:" &&
     rawUrl.startsWith("http://");
   const fetchUrl = isHttpOnHttps
-    ? buildVodProxyUrl(rawUrl, "manifest")
+    ? buildVodProxyUrl(rawUrl, "manifest", proxyAuth)
     : rawUrl;
 
   const timeoutSignal =

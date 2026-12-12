@@ -1,7 +1,6 @@
 import { stripM3u8Ads } from "../../src/m3u8Filter.js";
 import {
   createVodProxySigner,
-  getVodProxyDirPrefix,
   type VodProxyMode,
 } from "./vodProxySign.js";
 
@@ -490,7 +489,7 @@ export async function rewriteAndSignM3u8Playlist(
 
   const uniqueTargets = new Map<
     string,
-    { prefix: string; mode: VodProxyMode }
+    { targetUrl: string; mode: VodProxyMode }
   >();
   if (options?.manifestOnly && options?.manifestOnlyEnforced) {
     // Single-pass optimization for manifestOnlyEnforced: common HTTPS media playlists have zero proxy targets
@@ -508,15 +507,15 @@ export async function rewriteAndSignM3u8Playlist(
     manifestOnlyEnforced: options?.manifestOnlyEnforced,
     reqOrigin: options?.reqOrigin,
     onProxyTarget: (abs, mode) => {
-      const prefix = getVodProxyDirPrefix(abs);
-      uniqueTargets.set(`${mode}\n${prefix}`, { prefix, mode });
+      const targetUrl = abs.toString();
+      uniqueTargets.set(`${mode}\n${targetUrl}`, { targetUrl, mode });
       return "";
     },
   });
 
-  const sigMap = new Map<string, string>();
+  const authMap = new Map<string, string>();
   for (const [key, item] of uniqueTargets) {
-    sigMap.set(key, await signer.signPrefixToken(item.prefix, item.mode));
+    authMap.set(key, await signer.signExactAuthQuery(item.targetUrl, item.mode));
   }
 
   return rewriteM3u8Lines(cleaned, baseUrl, {
@@ -524,8 +523,8 @@ export async function rewriteAndSignM3u8Playlist(
     manifestOnlyEnforced: options?.manifestOnlyEnforced,
     reqOrigin: options?.reqOrigin,
     onProxyTarget: (abs, mode, isPlaylist) => {
-      const prefix = getVodProxyDirPrefix(abs);
-      const sig = sigMap.get(`${mode}\n${prefix}`) || "";
+      const targetUrl = abs.toString();
+      const auth = authMap.get(`${mode}\n${targetUrl}`) || "";
       const modeParam =
         mode === "full"
           ? "mode=full&"
@@ -533,8 +532,8 @@ export async function rewriteAndSignM3u8Playlist(
           ? "mode=manifest&"
           : "";
       return `/api/vod/proxy?${modeParam}url=${encodeURIComponent(
-        abs.toString()
-      )}&exp=${signer.exp}&p=${encodeURIComponent(prefix)}&sig=${sig}`;
+        targetUrl
+      )}&${auth}`;
     },
   });
 }

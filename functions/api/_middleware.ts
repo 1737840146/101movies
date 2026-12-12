@@ -10,19 +10,26 @@ import {
 import { configureVodSitesFromEnv } from "../_shared/tvboxService";
 import {
   canFallbackToVodProxySignature,
+  getVodProxySecretFingerprint,
   getVodProxySigningSecret,
   verifyVodProxySignature,
 } from "../_shared/vodProxySign";
 
-const EDGE_CACHE_VERSION = "v9";
+const EDGE_CACHE_VERSION = "v10";
 const REVALIDATION_LOCK_TTL_MS = 20_000;
 const inflightRevalidations = new Map<string, number>();
 
-function normalizeCacheKeyUrl(url: URL): string {
+function normalizeCacheKeyUrl(
+  url: URL,
+  resolveSecretFingerprint = ""
+): string {
   const normalized = new URL(
     `https://api-cache.101movies.internal${url.pathname}`
   );
   normalized.searchParams.set("__ecv", EDGE_CACHE_VERSION);
+  if (resolveSecretFingerprint && url.pathname.includes("/vod/resolve")) {
+    normalized.searchParams.set("__ps", resolveSecretFingerprint);
+  }
   const sortedParams = Array.from(url.searchParams.entries())
     .filter(([k]) => k !== "_r")
     .sort((a, b) =>
@@ -118,28 +125,24 @@ export const onRequest: PagesFunction = async (context) => {
   const isOg = isOgApiPath(url.pathname);
   const isVodProxy = isVodProxyApiPath(url.pathname);
 
+  const signingSecret = getVodProxySigningSecret(
+    context.env as Record<string, any>
+  );
+
   let allowedCorsOrigin = url.origin;
   if (!isOg) {
     const requireSignal = isVodProxy || !isLocalDevHost(url);
     const guard = evaluateSameOriginGuard(context.request, url, requireSignal);
     if (!guard.allowed) {
-      let signedVodAllowed = false;
-      if (
-        isVodProxy &&
-        context.request.method === "GET" &&
-        url.searchParams.get("sign") !== "1" &&
-        canFallbackToVodProxySignature(context.request, url, isAllowedOrigin)
-      ) {
-        const signingSecret = getVodProxySigningSecret(
-          context.env as Record<string, any>
-        );
-        signedVodAllowed = await verifyVodProxySignature(
+      let fallbackOriginAllowed = false;
+      if (isVodProxy && context.request.method === "GET") {
+        fallbackOriginAllowed = canFallbackToVodProxySignature(
+          context.request,
           url,
-          signingSecret,
-          true
+          isAllowedOrigin
         );
       }
-      if (!signedVodAllowed) {
+      if (!fallbackOriginAllowed) {
         return buildForbiddenResponse(
           url,
           isVodProxy ? "guard-forbidden" : undefined
@@ -148,7 +151,20 @@ export const onRequest: PagesFunction = async (context) => {
     } else {
       allowedCorsOrigin = guard.corsOrigin;
     }
-    if (isVodProxy) {
+
+    if (isVodProxy && context.request.method === "GET") {
+      if (signingSecret) {
+        const signedVodAllowed = await verifyVodProxySignature(
+          url,
+          signingSecret,
+          true
+        );
+        if (!signedVodAllowed) {
+          return buildForbiddenResponse(url, "guard-forbidden");
+        }
+      } else if (!guard.allowed) {
+        return buildForbiddenResponse(url, "guard-forbidden");
+      }
       ((context.data as Record<string, unknown>) ||= {}).vodProxyAuth = {
         allowedCorsOrigin,
         verified: true,
@@ -180,7 +196,13 @@ export const onRequest: PagesFunction = async (context) => {
 
   const bypassCacheRead = url.searchParams.has("_r");
   const cache = typeof caches !== "undefined" ? (caches as any).default : null;
-  const cacheUrl = isCacheableApiGet ? normalizeCacheKeyUrl(url) : "";
+  const resolveSecretFingerprint =
+    isCacheableApiGet && url.pathname.includes("/vod/resolve") && signingSecret
+      ? getVodProxySecretFingerprint(signingSecret)
+      : "";
+  const cacheUrl = isCacheableApiGet
+    ? normalizeCacheKeyUrl(url, resolveSecretFingerprint)
+    : "";
   const cacheKey = isCacheableApiGet
     ? new Request(cacheUrl, { method: "GET" })
     : null;
