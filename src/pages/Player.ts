@@ -1392,17 +1392,10 @@ export function mount(
     savePlaybackProgress(currentTime, duration, false);
   }
 
-  function handleVideoEnded() {
-    if (
-      signal.aborted ||
-      !isPlaying ||
-      !autoNextEnabled ||
-      activeServerIndex === null
-    ) {
-      return;
-    }
+  function getNextEpisodeTarget(): { seasonIdx: number; episodeIdx: number } | null {
+    if (activeServerIndex === null) return null;
     const derived = getDerivedState();
-    if (!derived.activeServer) return;
+    if (!derived.activeServer) return null;
 
     const activeServerSeasons = derived.activeServer.seasons || [];
     const activeServerEpisodes = derived.activeServerSeasonGroup
@@ -1410,24 +1403,45 @@ export function mount(
       : derived.activeServer.episodes || [];
 
     if (derived.activeEpisodeIndexClamped + 1 < activeServerEpisodes.length) {
-      startPlaybackWithProgress(
-        activeServerIndex,
-        derived.activeServerSafeSeasonIdx,
-        derived.activeEpisodeIndexClamped + 1,
-        0
-      );
-    } else if (
-      derived.activeServerSafeSeasonIdx + 1 < activeServerSeasons.length &&
-      activeServerSeasons[derived.activeServerSafeSeasonIdx + 1].episodes.length >
-        0
-    ) {
-      startPlaybackWithProgress(
-        activeServerIndex,
-        derived.activeServerSafeSeasonIdx + 1,
-        0,
-        0
-      );
+      return {
+        seasonIdx: derived.activeServerSafeSeasonIdx,
+        episodeIdx: derived.activeEpisodeIndexClamped + 1,
+      };
     }
+
+    for (
+      let sIdx = derived.activeServerSafeSeasonIdx + 1;
+      sIdx < activeServerSeasons.length;
+      sIdx++
+    ) {
+      if (activeServerSeasons[sIdx].episodes.length > 0) {
+        return { seasonIdx: sIdx, episodeIdx: 0 };
+      }
+    }
+    return null;
+  }
+
+  function hasPlayableEpisodeList(): boolean {
+    const derived = getDerivedState();
+    if (!derived.activeServer) return false;
+    const activeSeasons = derived.activeServer.seasons || [];
+    const activeEpisodes = derived.activeServerSeasonGroup
+      ? derived.activeServerSeasonGroup.episodes
+      : derived.activeServer.episodes || [];
+    const nonEmptySeasons = activeSeasons.filter((s) => s.episodes.length > 0).length;
+    return activeEpisodes.length > 1 || nonEmptySeasons > 1;
+  }
+
+  function advanceToNextEpisode(requireAutoNext: boolean) {
+    if (signal.aborted || !isPlaying || activeServerIndex === null) return;
+    if (requireAutoNext && !autoNextEnabled) return;
+    const next = getNextEpisodeTarget();
+    if (!next) return;
+    startPlaybackWithProgress(activeServerIndex, next.seasonIdx, next.episodeIdx, 0);
+  }
+
+  function handleVideoEnded() {
+    advanceToNextEpisode(true);
   }
 
   function applyDetectedQuality(sourceId: string, q: string) {
@@ -1704,6 +1718,9 @@ export function mount(
         onTimeUpdate: handleTimeUpdate,
         onPersistProgress: (ct, dur) => savePlaybackProgress(ct, dur, false),
         onEnded: handleVideoEnded,
+        hasEpisodeList: hasPlayableEpisodeList,
+        hasNextEpisode: () => getNextEpisodeTarget() !== null,
+        onNextEpisode: () => advanceToNextEpisode(false),
         onError: handleStreamError,
         onQualityDetected: (q) => {
           if (signal.aborted || !derived.activeServer) return;
@@ -2817,6 +2834,7 @@ export function mount(
   function renderBottomBar() {
     renderServerBar();
     renderActionsRight();
+    hlsController?.syncControls();
   }
 
   // Outside click closes episode / switch-match popover

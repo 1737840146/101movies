@@ -50,6 +50,9 @@ const SHORT_FRAG_STEP_SEC = 8;
 const MAX_RAM_ENTRIES = 12;
 const MAX_RAM_TOTAL_BYTES = 25 * 1024 * 1024;
 const MAX_SINGLE_RAM_BYTES = 8 * 1024 * 1024;
+const MAX_PREDECODE_QUEUE = 10;
+const IDLE_PREDECODE_DELAY_MS = 320;
+const IDLE_RETRY_DELAY_MS = 500;
 const TS_PACKET_SIZE = 188;
 const TS_SYNC_BYTE = 0x47;
 const EARLY_ABORT_MIN_BYTES = 400_000;
@@ -578,10 +581,14 @@ export function createSeekPreview(
 
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let attemptTimer: ReturnType<typeof setTimeout> | null = null;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  let idleCallbackId: number | null = null;
   let activeAttemptAbort: (() => void) | null = null;
   let activeBlobUrl: string | null = null;
   let pendingKey = "";
   let inFlightKey = "";
+  let isHovering = false;
+  let isIdleDecoding = false;
   let requestSeq = 0;
 
   let attemptTruncatableUrl = "";
@@ -589,6 +596,7 @@ export function createSeekPreview(
 
   const cache = new Map<string, string>();
   const ramCache = new Map<string, RamFragEntry>();
+  const predecodeQueue: { frag: Fragment; key: string; url: string }[] = [];
   let ramTotalBytes = 0;
   const keyBlobMap = new Map<string, string>();
 
@@ -701,6 +709,104 @@ export function createSeekPreview(
       clearTimeout(attemptTimer);
       attemptTimer = null;
     }
+  };
+
+  const clearIdleSchedule = () => {
+    if (idleTimer !== null) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+    if (
+      idleCallbackId !== null &&
+      typeof window !== "undefined" &&
+      typeof (window as any).cancelIdleCallback === "function"
+    ) {
+      try {
+        (window as any).cancelIdleCallback(idleCallbackId);
+      } catch {}
+    }
+    idleCallbackId = null;
+  };
+
+  const prunePredecodeQueue = () => {
+    const curTime = Number.isFinite(mainVideo.currentTime)
+      ? mainVideo.currentTime
+      : 0;
+    for (let i = predecodeQueue.length - 1; i >= 0; i--) {
+      const q = predecodeQueue[i];
+      if (
+        cache.has(q.key) ||
+        !ramCache.has(q.url) ||
+        (curTime > 0 && q.frag.start + q.frag.duration < curTime - 2)
+      ) {
+        predecodeQueue.splice(i, 1);
+      }
+    }
+    if (predecodeQueue.length > MAX_PREDECODE_QUEUE) {
+      predecodeQueue.splice(0, predecodeQueue.length - MAX_PREDECODE_QUEUE);
+    }
+  };
+
+  const runNextIdle = () => {
+    if (
+      destroyed ||
+      tripped ||
+      isHovering ||
+      inFlightKey ||
+      pendingKey ||
+      !isAvailable()
+    ) {
+      return;
+    }
+    if (mainVideo.readyState < 3) {
+      scheduleIdlePredecode(IDLE_RETRY_DELAY_MS);
+      return;
+    }
+    prunePredecodeQueue();
+    const next = predecodeQueue.shift();
+    if (!next) return;
+    if (cache.has(next.key) || !ramCache.has(next.url)) {
+      scheduleIdlePredecode(IDLE_PREDECODE_DELAY_MS);
+      return;
+    }
+    loadFragment(next.frag, next.key, false, true);
+  };
+
+  const scheduleIdlePredecode = (delayMs = IDLE_PREDECODE_DELAY_MS) => {
+    if (
+      destroyed ||
+      tripped ||
+      isHovering ||
+      inFlightKey ||
+      pendingKey ||
+      idleTimer !== null ||
+      idleCallbackId !== null
+    ) {
+      return;
+    }
+    prunePredecodeQueue();
+    if (predecodeQueue.length === 0) return;
+
+    idleTimer = setTimeout(() => {
+      idleTimer = null;
+      if (destroyed || tripped || isHovering || inFlightKey || pendingKey) {
+        return;
+      }
+      if (
+        typeof window !== "undefined" &&
+        typeof (window as any).requestIdleCallback === "function"
+      ) {
+        idleCallbackId = (window as any).requestIdleCallback(
+          () => {
+            idleCallbackId = null;
+            runNextIdle();
+          },
+          { timeout: 600 }
+        );
+      } else {
+        runNextIdle();
+      }
+    }, delayMs);
   };
 
   const getActiveFragments = (): Fragment[] | null => {
@@ -840,10 +946,12 @@ export function createSeekPreview(
   mainVideo.addEventListener("timeupdate", onMainTimeUpdate);
 
   const teardownDecoder = () => {
+    clearIdleSchedule();
     activeAttemptAbort?.();
     activeAttemptAbort = null;
     inFlightKey = "";
     pendingKey = "";
+    isIdleDecoding = false;
     attemptTruncatableUrl = "";
     attemptUsedTruncated = false;
     clearTimers();
@@ -882,6 +990,7 @@ export function createSeekPreview(
     activeAttemptAbort = null;
     inFlightKey = "";
     pendingKey = "";
+    isIdleDecoding = false;
     attemptTruncatableUrl = "";
     attemptUsedTruncated = false;
     if (previewHls) {
@@ -1007,15 +1116,18 @@ export function createSeekPreview(
   const loadFragment = (
     frag: Fragment,
     key: string,
-    forceFull = false
+    forceFull = false,
+    isIdle = false
   ) => {
     if (destroyed || tripped || !isAvailable()) return;
     if (!ramCache.has(frag.url) && mainVideo.readyState < 3) {
-      emitState({
-        available: true,
-        loading: false,
-        imageUrl: lastImageUrl,
-      });
+      if (!isIdle) {
+        emitState({
+          available: true,
+          loading: false,
+          imageUrl: lastImageUrl,
+        });
+      }
       return;
     }
     if (
@@ -1032,6 +1144,7 @@ export function createSeekPreview(
     const seq = ++requestSeq;
     inFlightKey = key;
     pendingKey = key;
+    isIdleDecoding = isIdle;
     attemptTruncatableUrl = canAttemptTruncate(frag, forceFull) ? frag.url : "";
     attemptUsedTruncated = false;
 
@@ -1090,11 +1203,17 @@ export function createSeekPreview(
 
     const failAttempt = () => {
       if (destroyed || seq !== requestSeq) return;
+      const wasIdle = isIdleDecoding;
       const shouldRetryFull = attemptUsedTruncated && !forceFull;
       abortInFlight();
+      if (wasIdle) {
+        removeRamEntry(frag.url);
+        scheduleIdlePredecode(IDLE_RETRY_DELAY_MS);
+        return;
+      }
       if (shouldRetryFull) {
         pendingKey = key;
-        loadFragment(frag, key, true);
+        loadFragment(frag, key, true, false);
         return;
       }
       consecutiveFailures += 1;
@@ -1126,8 +1245,10 @@ export function createSeekPreview(
         return;
       }
 
+      const wasIdle = isIdleDecoding;
       inFlightKey = "";
       pendingKey = "";
+      isIdleDecoding = false;
       attemptTruncatableUrl = "";
       attemptUsedTruncated = false;
       try {
@@ -1138,8 +1259,12 @@ export function createSeekPreview(
 
       consecutiveFailures = 0;
       successCount += 1;
-      lastImageUrl = res.dataUrl;
       setCacheEntry(key, res.dataUrl);
+      if (wasIdle) {
+        scheduleIdlePredecode(IDLE_PREDECODE_DELAY_MS);
+        return;
+      }
+      lastImageUrl = res.dataUrl;
       emitState({
         available: true,
         loading: false,
@@ -1298,9 +1423,17 @@ export function createSeekPreview(
       });
       ramTotalBytes += copy.byteLength;
       trimRamCache();
+
+      if (!predecodeQueue.some((entry) => entry.key === fragKey)) {
+        predecodeQueue.push({ frag, key: fragKey, url: frag.url });
+      }
+      prunePredecodeQueue();
+      scheduleIdlePredecode(IDLE_PREDECODE_DELAY_MS);
     },
     requestPreview(timeSec: number) {
       if (destroyed || tripped || !isAvailable()) return;
+      isHovering = true;
+      clearIdleSchedule();
       const frag = findFragmentAtTime(timeSec);
       if (!frag) return;
       const key = getFragmentKey(frag);
@@ -1314,12 +1447,25 @@ export function createSeekPreview(
         return;
       }
 
+      if (key === inFlightKey && isIdleDecoding) {
+        isIdleDecoding = false;
+        emitState({
+          available: true,
+          loading: true,
+          imageUrl: lastImageUrl,
+        });
+        return;
+      }
+
       if (key === pendingKey || key === inFlightKey) {
         return;
       }
 
       const isRamHit = ramCache.has(frag.url);
       if (!isRamHit && mainVideo.readyState < 3) {
+        if (isIdleDecoding) {
+          abortInFlight();
+        }
         if (debounceTimer !== null) {
           clearTimeout(debounceTimer);
           debounceTimer = null;
@@ -1345,11 +1491,13 @@ export function createSeekPreview(
       debounceTimer = setTimeout(() => {
         debounceTimer = null;
         if (destroyed || tripped || pendingKey !== key) return;
-        loadFragment(frag, key, false);
+        loadFragment(frag, key, false, false);
       }, delayMs);
     },
     cancel() {
       if (destroyed) return;
+      isHovering = false;
+      clearIdleSchedule();
       abortInFlight();
       if (isAvailable()) {
         emitState({
@@ -1357,10 +1505,14 @@ export function createSeekPreview(
           loading: false,
           imageUrl: lastImageUrl,
         });
+        scheduleIdlePredecode(IDLE_RETRY_DELAY_MS);
       }
     },
     reset() {
       if (destroyed) return;
+      isHovering = false;
+      clearIdleSchedule();
+      predecodeQueue.length = 0;
       abortInFlight();
       teardownDecoder();
       cache.clear();
@@ -1379,6 +1531,9 @@ export function createSeekPreview(
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      isHovering = false;
+      clearIdleSchedule();
+      predecodeQueue.length = 0;
       mainVideo.removeEventListener("timeupdate", onMainTimeUpdate);
       abortInFlight();
       teardownDecoder();

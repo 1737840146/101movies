@@ -266,6 +266,9 @@ export interface HlsPlayerOptions {
   onEnded?: () => void;
   onError?: () => void;
   onQualityDetected?: (quality: string) => void;
+  hasEpisodeList?: () => boolean;
+  hasNextEpisode?: () => boolean;
+  onNextEpisode?: () => void;
 }
 
 export interface HlsPlayerController {
@@ -275,6 +278,7 @@ export interface HlsPlayerController {
   setUpscaleAnimation: (isAnimation: boolean) => void;
   setDanmakuEnabled: (enabled: boolean) => void;
   setDanmakuComments: (comments: DanmakuTuple[]) => void;
+  syncControls: () => void;
 }
 
 export function createHlsPlayer(
@@ -639,6 +643,9 @@ export function createHlsPlayer(
         getFullscreenElement() || (video as any).webkitDisplayingFullscreen
       ),
     onToggleFullscreen: toggleNormalFullscreen,
+    hasEpisodeList: options.hasEpisodeList,
+    hasNextEpisode: options.hasNextEpisode,
+    onNextEpisode: options.onNextEpisode,
     isSeekPreviewAvailable: () => Boolean(seekPreview?.isAvailable()),
     onSeekPreviewHover: (timeSec) => {
       seekPreview?.requestPreview(timeSec);
@@ -1172,6 +1179,10 @@ export function createHlsPlayer(
     setDanmakuComments(nextComments: DanmakuTuple[]) {
       if (destroyed) return;
       danmaku?.setComments(nextComments);
+    },
+    syncControls() {
+      if (destroyed) return;
+      controls?.syncState();
     },
     destroy() {
       if (destroyed) return;

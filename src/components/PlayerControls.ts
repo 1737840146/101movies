@@ -18,6 +18,9 @@ export interface PlayerControlsOptions {
   isFullscreen: () => boolean;
   onToggleFullscreen: () => void;
   onVisibilityChange?: (visible: boolean) => void;
+  hasEpisodeList?: () => boolean;
+  hasNextEpisode?: () => boolean;
+  onNextEpisode?: () => void;
   isSeekPreviewAvailable?: () => boolean;
   onSeekPreviewHover?: (timeSec: number) => void;
   onSeekPreviewCancel?: () => void;
@@ -178,6 +181,12 @@ export function createPlayerControls(
   playBtn.type = "button";
   playBtn.className = "pctrl-btn pctrl-play-btn";
 
+  const nextEpBtn = document.createElement("button");
+  nextEpBtn.type = "button";
+  nextEpBtn.className = "pctrl-btn pctrl-next-btn";
+  nextEpBtn.innerHTML = icons.skipForward("", 20);
+  nextEpBtn.hidden = true;
+
   const volumeGroup = document.createElement("div");
   volumeGroup.className = "pctrl-volume";
   const muteBtn = document.createElement("button");
@@ -204,7 +213,7 @@ export function createPlayerControls(
   timeDurEl.textContent = "0:00";
   timeEl.append(timeCurEl, timeSepEl, timeDurEl);
 
-  leftGroup.append(playBtn, volumeGroup, timeEl);
+  leftGroup.append(playBtn, nextEpBtn, volumeGroup, timeEl);
 
   const rightGroup = document.createElement("div");
   rightGroup.className = "pctrl-right";
@@ -514,6 +523,15 @@ export function createPlayerControls(
     playBtn.setAttribute("aria-label", playLabel);
     playBtn.title = playLabel;
 
+    const showNextEp = Boolean(
+      options.onNextEpisode && options.hasEpisodeList?.()
+    );
+    nextEpBtn.hidden = !showNextEp;
+    nextEpBtn.disabled = showNextEp && !options.hasNextEpisode?.();
+    const nextEpLabel = t("player.nextEpisodeAria");
+    nextEpBtn.setAttribute("aria-label", nextEpLabel);
+    nextEpBtn.title = nextEpLabel;
+
     const centerKey = video.ended ? "replay" : "play";
     if (centerKey !== lastCenterKey) {
       lastCenterKey = centerKey;
@@ -616,6 +634,18 @@ export function createPlayerControls(
       e.stopPropagation();
       togglePlay();
       if (e.detail > 0) playBtn.blur();
+      showControls(true);
+    },
+    { signal }
+  );
+
+  nextEpBtn.addEventListener(
+    "click",
+    (e) => {
+      e.stopPropagation();
+      closeMenu();
+      options.onNextEpisode?.();
+      if (e.detail > 0) nextEpBtn.blur();
       showControls(true);
     },
     { signal }
@@ -752,13 +782,18 @@ export function createPlayerControls(
         : Math.max(halfW, Math.min(trackWidth - halfW, hoverX));
     progressTooltip.style.left = `${centerX}px`;
     if (previewAvailable) {
-      const caretMin = 18;
-      const caretMax = Math.max(caretMin, cardW - 18);
-      const caretX = Math.max(
-        caretMin,
-        Math.min(caretMax, hoverX - (centerX - cardW / 2))
-      );
-      progressCaret.style.left = `${caretX}px`;
+      const cardLeft = centerX - cardW / 2;
+      const rawCaretX = hoverX - cardLeft;
+      const minCaretX = 26;
+      const maxCaretX = cardW - minCaretX;
+      const inFlatEdge =
+        maxCaretX >= minCaretX &&
+        rawCaretX >= minCaretX &&
+        rawCaretX <= maxCaretX;
+      progressCaret.classList.toggle("is-hidden", !inFlatEdge);
+      if (inFlatEdge) {
+        progressCaret.style.left = `${rawCaretX}px`;
+      }
     }
   };
 
