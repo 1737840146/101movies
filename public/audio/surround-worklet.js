@@ -25,6 +25,10 @@ const DEPTH = 1.0;
 const FOCUS = 0.0;
 const FRONT_SEPARATION = 1.0;
 const REAR_SEPARATION = 1.0;
+const CENTER_IMAGE = 0.68; // Retain front L/R vocal crispness while keeping strong FC dialogue anchor
+const CENTER_SPREAD = Math.sqrt((1.0 - CENTER_IMAGE * CENTER_IMAGE) * 0.5);
+const POWER_COMP_EXP = 0.46; // Near-constant acoustic power across interior (x, y) stereo ambience bins
+const MAX_POWER_GAIN = 1.85;
 const USE_LFE = false; // Flip to true to enable Kodi 40-90 Hz cosine LFE crossover on ch 3
 const LFE_LOW_HZ = 40.0;
 const LFE_HIGH_HZ = 90.0;
@@ -427,6 +431,40 @@ class FreeSurroundDSP {
         const cIdx = cfg.ch;
         specRe[cIdx][f] = mag * Math.cos(ph);
         specIm[cIdx][f] = mag * Math.sin(ph);
+      }
+
+      // Blend part of Center (ch 2) cleanly into Front L/R (ch 0, 1) so dialogue & vocal highs stay crisp on main tweeters
+      if (CENTER_IMAGE < 0.999) {
+        const reC = specRe[2][f];
+        const imC = specIm[2][f];
+        specRe[2][f] = reC * CENTER_IMAGE;
+        specIm[2][f] = imC * CENTER_IMAGE;
+        specRe[0][f] += reC * CENTER_SPREAD;
+        specIm[0][f] += imC * CENTER_SPREAD;
+        specRe[1][f] += reC * CENTER_SPREAD;
+        specIm[1][f] += imC * CENTER_SPREAD;
+      }
+
+      // Constant-power compensation so interior decorrelated stereo highs don't dip 3-5 dB below original
+      if (POWER_COMP_EXP > 0) {
+        const inPow = (ampL * ampL + ampR * ampR) * lfeScale * lfeScale;
+        let outPow = 0.0;
+        for (let i = 0; i < activeCount; i++) {
+          const cIdx = active[i].ch;
+          const r = specRe[cIdx][f];
+          const im = specIm[cIdx][f];
+          outPow += r * r + im * im;
+        }
+        if (inPow > 1e-12 && outPow > 1e-12) {
+          let scale = Math.pow(inPow / outPow, POWER_COMP_EXP);
+          if (scale < 0.5) scale = 0.5;
+          else if (scale > MAX_POWER_GAIN) scale = MAX_POWER_GAIN;
+          for (let i = 0; i < activeCount; i++) {
+            const cIdx = active[i].ch;
+            specRe[cIdx][f] *= scale;
+            specIm[cIdx][f] *= scale;
+          }
+        }
       }
     }
 

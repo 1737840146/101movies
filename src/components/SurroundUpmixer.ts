@@ -20,7 +20,7 @@ export interface SurroundUpmixerController {
 }
 
 const SURROUND_STORAGE_KEY = "surround_enabled";
-const WORKLET_URL = "/audio/surround-worklet.js?v=1";
+const WORKLET_URL = "/audio/surround-worklet.js?v=2";
 const DRY_DELAY_SAMPLES = 2048; // Matches N=2048 FreeSurround STFT impulse delay
 const CROSSFADE_SEC = 0.07;
 
