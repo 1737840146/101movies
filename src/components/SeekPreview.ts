@@ -11,6 +11,7 @@ export interface SeekPreviewState {
 export interface SeekPreviewOptions {
   mainVideo: HTMLVideoElement;
   getHls: () => HlsType | null;
+  isUpscaleActive?: () => boolean;
   onStateChange: (state: SeekPreviewState) => void;
 }
 
@@ -28,10 +29,11 @@ interface RamFragEntry {
   key: string;
   end: number;
   bytes: Uint8Array;
+  truncated: boolean;
 }
 
 interface PreviewFragLoaderHooks {
-  getRamBytes: (url: string) => Uint8Array | null;
+  getRamEntry: (url: string) => RamFragEntry | null;
   canTruncate: (url: string) => boolean;
   markTruncated: () => void;
 }
@@ -51,11 +53,13 @@ const MAX_RAM_ENTRIES = 12;
 const MAX_RAM_TOTAL_BYTES = 25 * 1024 * 1024;
 const MAX_SINGLE_RAM_BYTES = 8 * 1024 * 1024;
 const MAX_PREDECODE_QUEUE = 10;
-const IDLE_PREDECODE_DELAY_MS = 320;
+const IDLE_PREDECODE_FAST_MS = 120;
+const IDLE_PREDECODE_UPSCALE_MS = 320;
 const IDLE_RETRY_DELAY_MS = 500;
 const TS_PACKET_SIZE = 188;
 const TS_SYNC_BYTE = 0x47;
 const EARLY_ABORT_MIN_BYTES = 400_000;
+const MAIN_CAPTURE_TS_PREFIX_BYTES = 450_072; // 2394 * 188-byte TS packets
 
 export function isDesktopSeekPreviewSupported(): boolean {
   return (
@@ -324,13 +328,17 @@ function createPreviewFragLoader(
     this._fetchCtrl = null;
 
     const url = context && context.url ? String(context.url) : "";
-    const ramBytes = url ? hooks.getRamBytes(url) : null;
-    if (ramBytes && callbacks && typeof callbacks.onSuccess === "function") {
+    const ramEntry = url ? hooks.getRamEntry(url) : null;
+    if (ramEntry && callbacks && typeof callbacks.onSuccess === "function") {
+      const ramBytes = ramEntry.bytes;
       const t0 =
         typeof performance !== "undefined" ? performance.now() : Date.now();
       const stats = buildLoaderStats(ramBytes.byteLength, t0, t0);
       this._localContext = context;
       this._localStats = stats;
+      if (ramEntry.truncated) {
+        hooks.markTruncated();
+      }
 
       const copy = new Uint8Array(new ArrayBuffer(ramBytes.byteLength));
       copy.set(ramBytes);
@@ -592,7 +600,13 @@ export function createSeekPreview(
   let requestSeq = 0;
 
   let attemptTruncatableUrl = "";
+  let attemptForceFull = false;
   let attemptUsedTruncated = false;
+
+  const getIdlePredecodeDelayMs = (): number =>
+    options.isUpscaleActive?.()
+      ? IDLE_PREDECODE_UPSCALE_MS
+      : IDLE_PREDECODE_FAST_MS;
 
   const cache = new Map<string, string>();
   const ramCache = new Map<string, RamFragEntry>();
@@ -766,13 +780,13 @@ export function createSeekPreview(
     const next = predecodeQueue.shift();
     if (!next) return;
     if (cache.has(next.key) || !ramCache.has(next.url)) {
-      scheduleIdlePredecode(IDLE_PREDECODE_DELAY_MS);
+      scheduleIdlePredecode(getIdlePredecodeDelayMs());
       return;
     }
     loadFragment(next.frag, next.key, false, true);
   };
 
-  const scheduleIdlePredecode = (delayMs = IDLE_PREDECODE_DELAY_MS) => {
+  const scheduleIdlePredecode = (delayMs = getIdlePredecodeDelayMs()) => {
     if (
       destroyed ||
       tripped ||
@@ -953,6 +967,7 @@ export function createSeekPreview(
     pendingKey = "";
     isIdleDecoding = false;
     attemptTruncatableUrl = "";
+    attemptForceFull = false;
     attemptUsedTruncated = false;
     clearTimers();
     revokeActiveBlob();
@@ -992,6 +1007,7 @@ export function createSeekPreview(
     pendingKey = "";
     isIdleDecoding = false;
     attemptTruncatableUrl = "";
+    attemptForceFull = false;
     attemptUsedTruncated = false;
     if (previewHls) {
       try {
@@ -1042,7 +1058,7 @@ export function createSeekPreview(
     }
 
     const fLoader = createPreviewFragLoader(HlsCtor, {
-      getRamBytes: (url) => ramCache.get(url)?.bytes || null,
+      getRamEntry: (url) => (attemptForceFull ? null : ramCache.get(url) || null),
       canTruncate: (url) =>
         Boolean(attemptTruncatableUrl) && url === attemptTruncatableUrl,
       markTruncated: () => {
@@ -1120,7 +1136,7 @@ export function createSeekPreview(
     isIdle = false
   ) => {
     if (destroyed || tripped || !isAvailable()) return;
-    if (!ramCache.has(frag.url) && mainVideo.readyState < 3) {
+    if ((forceFull || !ramCache.has(frag.url)) && mainVideo.readyState < 3) {
       if (!isIdle) {
         emitState({
           available: true,
@@ -1145,6 +1161,7 @@ export function createSeekPreview(
     inFlightKey = key;
     pendingKey = key;
     isIdleDecoding = isIdle;
+    attemptForceFull = forceFull;
     attemptTruncatableUrl = canAttemptTruncate(frag, forceFull) ? frag.url : "";
     attemptUsedTruncated = false;
 
@@ -1261,7 +1278,7 @@ export function createSeekPreview(
       successCount += 1;
       setCacheEntry(key, res.dataUrl);
       if (wasIdle) {
-        scheduleIdlePredecode(IDLE_PREDECODE_DELAY_MS);
+        scheduleIdlePredecode(getIdlePredecodeDelayMs());
         return;
       }
       lastImageUrl = res.dataUrl;
@@ -1392,11 +1409,13 @@ export function createSeekPreview(
   return {
     isAvailable,
     onMainFragLoaded(frag: Fragment, payload: ArrayBuffer) {
+      if (destroyed || tripped || !frag || frag.sn === "initSegment") {
+        return;
+      }
+      if (frag.decryptdata?.uri && frag.decryptdata?.key) {
+        cacheKeyBytes(frag.decryptdata.uri, frag.decryptdata.key);
+      }
       if (
-        destroyed ||
-        tripped ||
-        !frag ||
-        frag.sn === "initSegment" ||
         !payload ||
         payload.byteLength <= 0 ||
         payload.byteLength > MAX_SINGLE_RAM_BYTES ||
@@ -1405,21 +1424,44 @@ export function createSeekPreview(
         return;
       }
 
-      if (frag.decryptdata?.uri && frag.decryptdata?.key) {
-        cacheKeyBytes(frag.decryptdata.uri, frag.decryptdata.key);
-      }
-
       const fragKey = getFragmentKey(frag);
       if (cache.has(fragKey) || ramCache.has(frag.url)) {
         return;
       }
 
-      const copy = new Uint8Array(payload.slice(0));
+      const isPlainTsCandidate =
+        !frag.initSegment?.url &&
+        (!frag.decryptdata?.method || frag.decryptdata.method === "NONE") &&
+        !/\.(?:m4s|mp4)(?:$|[?#])/i.test(frag.url);
+
+      let copy: Uint8Array;
+      let truncated = false;
+      if (isPlainTsCandidate && payload.byteLength > MAIN_CAPTURE_TS_PREFIX_BYTES) {
+        const head = new Uint8Array(
+          payload,
+          0,
+          Math.min(payload.byteLength, TS_PACKET_SIZE + 1)
+        );
+        if (
+          head.byteLength > TS_PACKET_SIZE &&
+          head[0] === TS_SYNC_BYTE &&
+          head[TS_PACKET_SIZE] === TS_SYNC_BYTE
+        ) {
+          copy = new Uint8Array(payload.slice(0, MAIN_CAPTURE_TS_PREFIX_BYTES));
+          truncated = true;
+        } else {
+          copy = new Uint8Array(payload.slice(0));
+        }
+      } else {
+        copy = new Uint8Array(payload.slice(0));
+      }
+
       ramCache.set(frag.url, {
         url: frag.url,
         key: fragKey,
         end: frag.start + frag.duration,
         bytes: copy,
+        truncated,
       });
       ramTotalBytes += copy.byteLength;
       trimRamCache();
@@ -1428,7 +1470,7 @@ export function createSeekPreview(
         predecodeQueue.push({ frag, key: fragKey, url: frag.url });
       }
       prunePredecodeQueue();
-      scheduleIdlePredecode(IDLE_PREDECODE_DELAY_MS);
+      scheduleIdlePredecode(getIdlePredecodeDelayMs());
     },
     requestPreview(timeSec: number) {
       if (destroyed || tripped || !isAvailable()) return;

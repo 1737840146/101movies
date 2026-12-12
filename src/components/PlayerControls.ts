@@ -18,7 +18,6 @@ export interface PlayerControlsOptions {
   isFullscreen: () => boolean;
   onToggleFullscreen: () => void;
   onVisibilityChange?: (visible: boolean) => void;
-  hasEpisodeList?: () => boolean;
   hasNextEpisode?: () => boolean;
   onNextEpisode?: () => void;
   isSeekPreviewAvailable?: () => boolean;
@@ -523,9 +522,7 @@ export function createPlayerControls(
     playBtn.setAttribute("aria-label", playLabel);
     playBtn.title = playLabel;
 
-    const showNextEp = Boolean(
-      options.onNextEpisode && options.hasEpisodeList?.()
-    );
+    const showNextEp = Boolean(options.onNextEpisode);
     nextEpBtn.hidden = !showNextEp;
     nextEpBtn.disabled = showNextEp && !options.hasNextEpisode?.();
     const nextEpLabel = t("player.nextEpisodeAria");

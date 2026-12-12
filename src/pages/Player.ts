@@ -1713,17 +1713,6 @@ export function mount(
     return null;
   }
 
-  function hasPlayableEpisodeList(): boolean {
-    const derived = getDerivedState();
-    if (!derived.activeServer) return false;
-    const activeSeasons = derived.activeServer.seasons || [];
-    const activeEpisodes = derived.activeServerSeasonGroup
-      ? derived.activeServerSeasonGroup.episodes
-      : derived.activeServer.episodes || [];
-    const nonEmptySeasons = activeSeasons.filter((s) => s.episodes.length > 0).length;
-    return activeEpisodes.length > 1 || nonEmptySeasons > 1;
-  }
-
   function advanceToNextEpisode(requireAutoNext: boolean) {
     if (signal.aborted || !isPlaying || activeServerIndex === null) return;
     if (requireAutoNext && !autoNextEnabled) return;
@@ -2029,7 +2018,6 @@ export function mount(
         onTimeUpdate: handleTimeUpdate,
         onPersistProgress: (ct, dur) => savePlaybackProgress(ct, dur, false),
         onEnded: handleVideoEnded,
-        hasEpisodeList: hasPlayableEpisodeList,
         hasNextEpisode: () => getNextEpisodeTarget() !== null,
         onNextEpisode: () => advanceToNextEpisode(false),
         onError: handleStreamError,

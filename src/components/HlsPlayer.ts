@@ -219,6 +219,118 @@ function createAdFilterPlaylistLoader(HlsCtor: typeof HlsType): any {
 }
 
 /**
+ * Wraps Hls.js's built-in fragment loader via ES5-safe composition so main
+ * fragment bytes are captured before enableWorker: true transfers and detaches
+ * the ArrayBuffer to the transmuxer worker.
+ */
+function createMainFragCaptureLoader(
+  HlsCtor: typeof HlsType,
+  onFragPayload: (frag: any, payload: ArrayBuffer) => void
+): any {
+  const BaseLoader =
+    (HlsCtor as any)?.DefaultConfig?.fLoader ||
+    (HlsCtor as any)?.DefaultConfig?.loader;
+  if (typeof BaseLoader !== "function") {
+    return undefined;
+  }
+
+  function MainFragCaptureLoader(this: any, config: any) {
+    this._inner = new BaseLoader(config);
+  }
+
+  Object.defineProperty(MainFragCaptureLoader.prototype, "context", {
+    get: function (this: any) {
+      return this._inner ? this._inner.context : null;
+    },
+    set: function (this: any, val: any) {
+      if (this._inner) {
+        this._inner.context = val;
+      }
+    },
+  });
+
+  Object.defineProperty(MainFragCaptureLoader.prototype, "stats", {
+    get: function (this: any) {
+      return this._inner ? this._inner.stats : null;
+    },
+    set: function (this: any, val: any) {
+      if (this._inner) {
+        this._inner.stats = val;
+      }
+    },
+  });
+
+  MainFragCaptureLoader.prototype.load = function (
+    this: any,
+    context: any,
+    config: any,
+    callbacks: any
+  ) {
+    const inner = this._inner;
+    const hasFrag = Boolean(context && context.frag);
+    const wrappedCallbacks =
+      hasFrag && callbacks && typeof callbacks.onSuccess === "function"
+        ? Object.assign({}, callbacks, {
+            onSuccess: (
+              response: any,
+              stats: any,
+              ctx: any,
+              networkDetails: any
+            ) => {
+              const frag = (ctx && ctx.frag) || context.frag;
+              const data = response && response.data;
+              if (
+                frag &&
+                data instanceof ArrayBuffer &&
+                data.byteLength > 0
+              ) {
+                try {
+                  onFragPayload(frag, data);
+                } catch {
+                  // Never disrupt main fragment loading
+                }
+              }
+              callbacks.onSuccess(response, stats, ctx, networkDetails);
+            },
+          })
+        : callbacks;
+
+    return inner.load(context, config, wrappedCallbacks);
+  };
+
+  MainFragCaptureLoader.prototype.abort = function (this: any) {
+    if (this._inner && typeof this._inner.abort === "function") {
+      this._inner.abort();
+    }
+  };
+
+  MainFragCaptureLoader.prototype.destroy = function (this: any) {
+    if (this._inner && typeof this._inner.destroy === "function") {
+      this._inner.destroy();
+    }
+  };
+
+  MainFragCaptureLoader.prototype.getCacheAge = function (this: any) {
+    if (this._inner && typeof this._inner.getCacheAge === "function") {
+      return this._inner.getCacheAge();
+    }
+    return null;
+  };
+
+  MainFragCaptureLoader.prototype.getResponseHeader = function (
+    this: any,
+    name: string
+  ) {
+    if (this._inner && typeof this._inner.getResponseHeader === "function") {
+      return this._inner.getResponseHeader(name);
+    }
+    return null;
+  };
+
+  return MainFragCaptureLoader;
+}
+
+/**
  * Lazy-loads the standalone Hls.js ES5 bundle when standard MSE playback is
  * available, skipping mobile Safari/iOS where native HLS is used.
  */
@@ -266,7 +378,6 @@ export interface HlsPlayerOptions {
   onEnded?: () => void;
   onError?: (info?: { established?: boolean }) => void;
   onQualityDetected?: (quality: string) => void;
-  hasEpisodeList?: () => boolean;
   hasNextEpisode?: () => boolean;
   onNextEpisode?: () => void;
 }
@@ -629,6 +740,7 @@ export function createHlsPlayer(
     seekPreview = createSeekPreview({
       mainVideo: video,
       getHls: () => hls,
+      isUpscaleActive: () => isUpscaleMode,
       onStateChange: (state) => {
         controls?.setSeekPreviewState(state);
       },
@@ -654,7 +766,6 @@ export function createHlsPlayer(
         getFullscreenElement() || (video as any).webkitDisplayingFullscreen
       ),
     onToggleFullscreen: toggleNormalFullscreen,
-    hasEpisodeList: options.hasEpisodeList,
     hasNextEpisode: options.hasNextEpisode,
     onNextEpisode: options.onNextEpisode,
     isSeekPreviewAvailable: () => Boolean(seekPreview?.isAvailable()),
@@ -867,6 +978,12 @@ export function createHlsPlayer(
 
     if (Hls && Hls.isSupported()) {
       const pLoader = createAdFilterPlaylistLoader(Hls);
+      const fLoader = seekPreview
+        ? createMainFragCaptureLoader(Hls, (frag, payload) => {
+            if (destroyed || gen !== playbackGen) return;
+            seekPreview?.onMainFragLoaded(frag, payload);
+          })
+        : undefined;
       // NOTE: DO NOT raise buffer limits; capped for low-RAM Smart TVs (Samsung Tizen 4.0) to avoid OOM crashes.
       hls = new Hls({
         enableWorker: true,
@@ -878,6 +995,7 @@ export function createHlsPlayer(
         startFragPrefetch: true,
         testBandwidth: false,
         ...(pLoader ? { pLoader } : {}),
+        ...(fLoader ? { fLoader } : {}),
         manifestLoadPolicy: {
           default: {
             maxTimeToFirstByteMs: 8000,
