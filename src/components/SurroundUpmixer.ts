@@ -24,13 +24,6 @@ const WORKLET_URL = "/audio/surround-worklet.js?v=2";
 const DRY_DELAY_SAMPLES = 2048; // Matches N=2048 FreeSurround STFT impulse delay
 const CROSSFADE_SEC = 0.07;
 
-declare global {
-  interface Window {
-    // PREVIEW-ONLY: speaker channel test helper; remove before merging Part 2 to main.
-    __testSurroundChannels?: () => Promise<void>;
-  }
-}
-
 export function readSurroundPreference(): boolean {
   if (typeof window === "undefined" || !window.localStorage) return false;
   try {
@@ -95,69 +88,6 @@ function configureDiscreteDestination(
   return 0;
 }
 
-// PREVIEW-ONLY: remove before merging Part 2 to main.
-async function runPreviewChannelTestTone(): Promise<void> {
-  if (typeof AudioContext !== "function") {
-    console.warn("[SurroundTest] AudioContext is not supported in this browser.");
-    return;
-  }
-  const ctx = new AudioContext();
-  try {
-    await ctx.resume().catch(() => {});
-    const maxCh = ctx.destination?.maxChannelCount || 2;
-    const targetCh = maxCh >= 8 ? 8 : maxCh >= 6 ? 6 : 2;
-    ctx.destination.channelCount = targetCh;
-    ctx.destination.channelCountMode = "explicit";
-    ctx.destination.channelInterpretation = "discrete";
-
-    const labels =
-      targetCh === 8
-        ? ["0: FL", "1: FR", "2: FC", "3: LFE", "4: BL", "5: BR", "6: SL", "7: SR"]
-        : targetCh === 6
-        ? ["0: FL", "1: FR", "2: FC", "3: LFE", "4: SL", "5: SR"]
-        : ["0: FL", "1: FR"];
-
-    const merger = ctx.createChannelMerger(targetCh);
-    merger.channelInterpretation = "discrete";
-    merger.connect(ctx.destination);
-
-    console.info(
-      `[SurroundTest] Detected destination.maxChannelCount=${maxCh}, playing ${targetCh} discrete channels sequentially...`
-    );
-
-    for (let ch = 0; ch < targetCh; ch++) {
-      const freq = ch === 3 ? 110 : 440;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = freq;
-
-      const t0 = ctx.currentTime + 0.02;
-      const tEnd = t0 + 0.6;
-      gain.gain.setValueAtTime(0, t0);
-      gain.gain.linearRampToValueAtTime(0.125, t0 + 0.03);
-      gain.gain.setValueAtTime(0.125, tEnd - 0.03);
-      gain.gain.linearRampToValueAtTime(0, tEnd);
-
-      osc.connect(gain);
-      gain.connect(merger, 0, ch);
-      console.info(`[SurroundTest] Playing ${labels[ch]} (${freq} Hz)`);
-      osc.start(t0);
-      osc.stop(tEnd + 0.02);
-
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 750);
-      });
-      osc.disconnect();
-      gain.disconnect();
-    }
-    merger.disconnect();
-    console.info("[SurroundTest] Completed.");
-  } finally {
-    await ctx.close().catch(() => {});
-  }
-}
-
 export function createSurroundUpmixer(
   options: SurroundUpmixerOptions
 ): SurroundUpmixerController | null {
@@ -185,11 +115,6 @@ export function createSurroundUpmixer(
   let builtWorkletChannels = 0;
   let graphPromise: Promise<boolean> | null = null;
   let bypassTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const myTestFn = () => runPreviewChannelTestTone();
-  if (typeof window !== "undefined") {
-    window.__testSurroundChannels = myTestFn;
-  }
 
   const clearBypassTimer = () => {
     if (bypassTimer !== null) {
@@ -469,12 +394,6 @@ export function createSurroundUpmixer(
       activeEnabled = false;
       clearBypassTimer();
       ac.abort();
-      if (
-        typeof window !== "undefined" &&
-        window.__testSurroundChannels === myTestFn
-      ) {
-        delete window.__testSurroundChannels;
-      }
       teardownWorkletBranch();
       if (dryDelay) {
         try {
