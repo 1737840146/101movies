@@ -247,6 +247,18 @@ function parseCnOrAsciiNumber(raw: string): number | null {
   return null;
 }
 
+export function parseMatchedEpisodeNumber(episodeTitle: unknown): number | null {
+  if (typeof episodeTitle !== "string" || !episodeTitle.trim()) return null;
+  const clean = episodeTitle.replace(/【[^】]*】/g, " ").trim();
+  const zh = clean.match(/第\s*0*(\d+)\s*[话集期回]/);
+  if (zh) return parseInt(zh[1], 10);
+  const en = clean.match(/(?:EP?|Episode)\s*0*(\d+)\b/i);
+  if (en) return parseInt(en[1], 10);
+  const numOnly = clean.match(/^0*(\d+)(?:\s|$)/);
+  if (numOnly) return parseInt(numOnly[1], 10);
+  return null;
+}
+
 export function isSuspiciousSeasonFallback(
   animeTitle: unknown,
   requestedSeason: number,
@@ -481,10 +493,13 @@ export function selectSplitCourMatchFromList(
   let remaining = Math.floor(requestedEpisode);
   for (const entry of targetList) {
     if (remaining <= entry.episodeCount) {
+      const tagSeason = entry.seasonInfo.isExplicit
+        ? entry.seasonInfo.season
+        : 1;
       return {
         animeTitle: entry.coreTitle,
         localEpisode: remaining,
-        fileName: `${entry.coreTitle} E${pad2(remaining)}`,
+        fileName: `${entry.coreTitle} S${pad2(tagSeason)}E${pad2(remaining)}`,
       };
     }
     remaining -= entry.episodeCount;
@@ -585,17 +600,21 @@ export async function fetchDanmuForMedia(
     );
     if (!best) return {};
 
-    if (
-      allowSuspiciousHold &&
-      params.type === "tv" &&
-      isSuspiciousSeasonFallback(
-        best.animeTitle,
-        seasonNum,
-        params.year,
-        params.title
-      )
-    ) {
-      return { heldBest: best };
+    if (allowSuspiciousHold && params.type === "tv") {
+      const matchedEp = parseMatchedEpisodeNumber(best.episodeTitle);
+      const episodeWrappedMismatch =
+        matchedEp !== null && episodeNum >= 2 && matchedEp !== episodeNum;
+      if (
+        episodeWrappedMismatch ||
+        isSuspiciousSeasonFallback(
+          best.animeTitle,
+          seasonNum,
+          params.year,
+          params.title
+        )
+      ) {
+        return { heldBest: best };
+      }
     }
 
     return await fetchCommentsForMatch(best, deadline);
