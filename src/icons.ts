@@ -136,6 +136,18 @@ export const icons = {
       className,
       { size, strokeWidth: 1.85 }
     ),
+  surround51: (className = "", size = 20) =>
+    svg(
+      `<rect width="20" height="15" x="2" y="4.5" rx="3"/><path d="M10.4 8.5H7.2v3.1h1.7a1.75 1.95 0 0 1 0 3.9H7"/><path d="M12.8 15.2v.05"/><path d="M15.1 9.8 16.7 8.5v7"/>`,
+      className,
+      { size, strokeWidth: 1.85 }
+    ),
+  surround71: (className = "", size = 20) =>
+    svg(
+      `<rect width="20" height="15" x="2" y="4.5" rx="3"/><path d="M7 8.5h3.5l-2.3 7"/><path d="M12.5 15.2v.05"/><path d="M14.9 9.8 16.5 8.5v7"/>`,
+      className,
+      { size, strokeWidth: 1.85 }
+    ),
   pause: (className = "", size = 18) =>
     svg(
       `<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>`,

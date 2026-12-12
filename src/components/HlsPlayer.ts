@@ -21,6 +21,11 @@ import {
   SeekPreviewController,
 } from "./SeekPreview";
 import {
+  createSurroundUpmixer,
+  readSurroundPreference,
+  SurroundUpmixerController,
+} from "./SurroundUpmixer";
+import {
   createVideoUpscaler,
   isDesktopUpscaleSupported,
   readUpscalePreference,
@@ -425,6 +430,7 @@ export function createHlsPlayer(
   let upscaler: VideoUpscalerController | null = null;
   let danmaku: DanmakuOverlayController | null = null;
   let seekPreview: SeekPreviewController | null = null;
+  let surround: SurroundUpmixerController | null = null;
   let controls: PlayerControlsController | null = null;
   const desktopDanmaku = isDesktopDanmakuSupported();
   const desktopUpscale = isDesktopUpscaleSupported();
@@ -747,6 +753,15 @@ export function createHlsPlayer(
     });
   }
 
+  surround = createSurroundUpmixer({
+    video,
+    isMseActive: () => !isMp4 && hls !== null,
+    initialEnabled: readSurroundPreference(),
+    onStateChange: () => {
+      controls?.syncState();
+    },
+  });
+
   controls = createPlayerControls({
     container,
     video,
@@ -754,6 +769,11 @@ export function createHlsPlayer(
     canUpscale: Boolean(upscaler),
     isUpscaleActive: () => isUpscaleMode,
     onToggleUpscale: toggleUpscale,
+    getSurroundChannels: () => surround?.getTargetChannels() || 0,
+    isSurroundActive: () => Boolean(surround?.isEnabled()),
+    onToggleSurround: () => {
+      surround?.toggle();
+    },
     isDanmakuAllowed: () =>
       options.isDanmakuAllowed ? options.isDanmakuAllowed() : desktopDanmaku,
     isDanmakuActive: () => danmakuActive,
@@ -954,6 +974,7 @@ export function createHlsPlayer(
     const effectiveSrc = getEffectiveSrc();
 
     if (isMp4) {
+      surround?.onPlaybackSourceChanged();
       if (destroyed || gen !== playbackGen) return;
       video.src = effectiveSrc;
       if (typeof video.load === "function") {
@@ -1032,6 +1053,7 @@ export function createHlsPlayer(
 
       hls.loadSource(effectiveSrc);
       hls.attachMedia(video);
+      surround?.onPlaybackSourceChanged();
 
       if (seekPreview) {
         hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
@@ -1123,6 +1145,7 @@ export function createHlsPlayer(
         }
       });
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      surround?.onPlaybackSourceChanged();
       const backupManifestUrl = useBackupManifest
         ? getBackupVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
         : null;
@@ -1386,6 +1409,8 @@ export function createHlsPlayer(
       danmaku = null;
       seekPreview?.destroy();
       seekPreview = null;
+      surround?.destroy();
+      surround = null;
       upscaler?.destroy();
       upscaler = null;
       container.classList.remove("is-upscaling", "is-controls-visible");

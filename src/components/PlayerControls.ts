@@ -9,6 +9,9 @@ export interface PlayerControlsOptions {
   canUpscale: boolean;
   isUpscaleActive: () => boolean;
   onToggleUpscale: () => void;
+  getSurroundChannels?: () => 0 | 6 | 8;
+  isSurroundActive?: () => boolean;
+  onToggleSurround?: () => void;
   isDanmakuAllowed: () => boolean;
   isDanmakuActive: () => boolean;
   onToggleDanmaku?: () => boolean | void;
@@ -87,6 +90,7 @@ export function createPlayerControls(
   let lastCenterKey = "";
   let lastMuteKey = "";
   let lastFsKey = "";
+  let lastSurroundKey = "";
 
   const isRecentTouch = () => Date.now() - lastTouchAt < 700;
 
@@ -275,6 +279,12 @@ export function createPlayerControls(
     upscaleBtn.innerHTML = icons.aiUpscale("", 20);
   }
 
+  // Direct 5.1 / 7.1 Surround toggle button (desktop with multichannel output only)
+  const surroundBtn = document.createElement("button");
+  surroundBtn.type = "button";
+  surroundBtn.className = "pctrl-btn pctrl-surround-btn";
+  surroundBtn.hidden = true;
+
   const pipBtn = document.createElement("button");
   pipBtn.type = "button";
   pipBtn.className = "pctrl-btn pctrl-pip-btn";
@@ -287,7 +297,7 @@ export function createPlayerControls(
 
   rightGroup.append(danmakuBtn, speedWrap);
   if (upscaleBtn) rightGroup.appendChild(upscaleBtn);
-  rightGroup.append(pipBtn, fsBtn);
+  rightGroup.append(surroundBtn, pipBtn, fsBtn);
 
   row.append(leftGroup, rightGroup);
   bar.append(progress, row);
@@ -499,6 +509,25 @@ export function createPlayerControls(
       upscaleBtn.setAttribute("aria-pressed", String(upActive));
       upscaleBtn.setAttribute("aria-label", t("player.upscaleAria"));
       upscaleBtn.title = t("player.upscaleAria");
+    }
+
+    const surCh = options.getSurroundChannels?.() || 0;
+    const surAllowed = surCh >= 6;
+    surroundBtn.hidden = !surAllowed;
+    if (surAllowed) {
+      const surKey = surCh >= 8 ? "71" : "51";
+      if (surKey !== lastSurroundKey) {
+        lastSurroundKey = surKey;
+        surroundBtn.innerHTML =
+          surCh >= 8 ? icons.surround71("", 20) : icons.surround51("", 20);
+      }
+      const surActive = Boolean(options.isSurroundActive?.());
+      surroundBtn.classList.toggle("is-active", surActive);
+      surroundBtn.setAttribute("aria-pressed", String(surActive));
+      const surLabel =
+        surCh >= 8 ? t("player.surround71Aria") : t("player.surround51Aria");
+      surroundBtn.setAttribute("aria-label", surLabel);
+      surroundBtn.title = surLabel;
     }
 
     pipBtn.hidden = !pipAllowed;
@@ -732,6 +761,19 @@ export function createPlayerControls(
       { signal }
     );
   }
+
+  surroundBtn.addEventListener(
+    "click",
+    (e) => {
+      e.stopPropagation();
+      closeMenu();
+      options.onToggleSurround?.();
+      syncRightControls();
+      if (e.detail > 0) surroundBtn.blur();
+      showControls(true);
+    },
+    { signal }
+  );
 
   pipBtn.addEventListener(
     "click",
