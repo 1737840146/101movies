@@ -2580,8 +2580,8 @@ svg {
   display: flex;
   align-items: center;
   height: 38px;
-  padding: 4px 10px 4px 5px;
-  border-radius: 12px;
+  padding: 0 12px 0 6px;
+  border-radius: 9999px;
   background-color: rgba(23, 23, 23, 0.7);
   border: 1px solid rgba(255, 255, 255, 0.16);
   max-width: 100%;
@@ -2602,6 +2602,11 @@ svg {
   transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 
+.player-now-playing-inner.is-click-reset {
+  transition: none !important;
+  transform: translate3d(0, 0, 0) scale(1) !important;
+}
+
 @media (hover: hover) {
   .player-now-playing:hover {
     background-color: rgba(38, 38, 38, 0.8);
@@ -2609,7 +2614,7 @@ svg {
   }
 
   .player-now-playing:hover .player-now-playing-inner {
-    transform: scale(1.04);
+    transform: scale(1.06);
   }
 
   .player-now-playing:hover .player-now-playing-chevron {
@@ -2617,17 +2622,12 @@ svg {
   }
 }
 
-.player-now-playing.is-open {
-  background-color: rgba(38, 38, 38, 0.85);
-  border-color: rgba(255, 255, 255, 0.32);
-}
-
 .player-now-playing:focus-visible {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
 }
 
 .player-now-playing:focus-visible .player-now-playing-inner {
-  transform: scale(1.04);
+  transform: scale(1.06);
 }
 
 .player-now-playing-chevron {
@@ -2636,7 +2636,7 @@ svg {
   justify-content: center;
   color: rgba(255, 255, 255, 0.55);
   flex-shrink: 0;
-  transition: transform 220ms ease, color 180ms ease;
+  transition: transform 300ms ease, color 180ms ease;
 }
 
 .player-now-playing.is-open .player-now-playing-chevron {
@@ -2645,9 +2645,9 @@ svg {
 }
 
 .player-now-playing-cover {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
   overflow: hidden;
   flex-shrink: 0;
   background: rgba(255, 255, 255, 0.08);
@@ -2686,7 +2686,7 @@ svg {
   position: absolute;
   top: 100%;
   right: 0;
-  margin-top: 10px;
+  margin-top: 12px;
   width: 360px;
   max-width: calc(100vw - 32px);
   width: min(360px, calc(100vw - 32px));
@@ -2832,7 +2832,7 @@ svg {
 
   .player-now-playing {
     height: 42px;
-    padding: 4px 12px 4px 5px;
+    padding: 0 14px 0 6px;
     max-width: 100%;
   }
 
@@ -2841,8 +2841,8 @@ svg {
   }
 
   .player-now-playing-cover {
-    width: 32px;
-    height: 32px;
+    width: 30px;
+    height: 30px;
   }
 
   .player-now-playing-title {
@@ -5657,11 +5657,6 @@ svg {
     transform: translate3d(0, 0, 0) scale(1.03);
   }
 
-  .player-now-playing:hover .player-now-playing-inner,
-  .player-now-playing:focus-visible .player-now-playing-inner {
-    transform: translate3d(0, 0, 0) scale(1.04);
-  }
-
   .watch-later-btn:hover .player-action-btn-inner,
   .watch-later-btn:focus-visible .player-action-btn-inner,
   .imdb-btn:hover .player-action-btn-inner,
@@ -5681,6 +5676,8 @@ svg {
   .resume-pill:focus-visible .episodes-trigger-inner,
   .episodes-trigger-btn:hover .episodes-trigger-inner,
   .episodes-trigger-btn:focus-visible .episodes-trigger-inner,
+  .player-now-playing:hover .player-now-playing-inner,
+  .player-now-playing:focus-visible .player-now-playing-inner,
   .manual-search-submit:hover .manual-search-submit-inner,
   .manual-search-submit:focus-visible .manual-search-submit-inner,
   .sync-stop-btn:hover .sync-action-btn-inner,
@@ -5894,7 +5891,11 @@ html.no-focus-visible .guide-copy-btn:focus .guide-copy-btn-inner {
 }
 
 html.no-focus-visible .player-now-playing:focus .player-now-playing-inner {
-  transform: scale(1.04);
+  transform: scale(1.06);
+}
+
+html.no-focus-visible .player-now-playing-inner.is-click-reset {
+  transform: none !important;
 }
 
 html.no-focus-visible .move-action-btn--primary:focus {

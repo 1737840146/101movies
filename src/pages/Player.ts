@@ -521,11 +521,35 @@ export function mount(
   let nowPlayingCoverGen = 0;
   let isNowPlayingInfoOpen = false;
   let nowPlayingPosterRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let nowPlayingClickRaf = 0;
 
   function clearNowPlayingPosterRetry() {
     if (nowPlayingPosterRetryTimer !== null) {
       clearTimeout(nowPlayingPosterRetryTimer);
       nowPlayingPosterRetryTimer = null;
+    }
+  }
+
+  function clearNowPlayingClickRaf() {
+    if (nowPlayingClickRaf && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(nowPlayingClickRaf);
+      nowPlayingClickRaf = 0;
+    }
+  }
+
+  function pulseNowPlayingClick() {
+    clearNowPlayingClickRaf();
+    nowPlayingInnerEl.classList.add("is-click-reset");
+    void nowPlayingInnerEl.offsetWidth;
+    if (typeof requestAnimationFrame === "function") {
+      nowPlayingClickRaf = requestAnimationFrame(() => {
+        nowPlayingClickRaf = 0;
+        if (!signal.aborted) {
+          nowPlayingInnerEl.classList.remove("is-click-reset");
+        }
+      });
+    } else {
+      nowPlayingInnerEl.classList.remove("is-click-reset");
     }
   }
 
@@ -747,6 +771,7 @@ export function mount(
     "click",
     (e) => {
       e.stopPropagation();
+      pulseNowPlayingClick();
       if (e.detail > 0) nowPlayingBtn.blur();
       if (isNowPlayingInfoOpen) {
         closeNowPlayingInfo();
@@ -3710,6 +3735,7 @@ export function mount(
   return {
     destroy() {
       clearNowPlayingPosterRetry();
+      clearNowPlayingClickRaf();
       flushCurrentPlayback();
       abortDanmakuFetch();
       ac.abort();
