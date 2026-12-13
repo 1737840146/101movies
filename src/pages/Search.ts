@@ -1,5 +1,9 @@
 import { api } from "../api";
 import { hasPendingBrowseFocus, tryRestoreBrowseFocus } from "../browseFocus";
+import {
+  BOOKMARK_PAGE_HOST,
+  BOOKMARK_PAGE_URL,
+} from "../components/BookmarkModal";
 import { createMediaCard } from "../components/MediaCard";
 import { t } from "../i18n";
 import { icons } from "../icons";
@@ -12,6 +16,7 @@ import {
   attachHorizontalSwipe,
   attachWheelPagination,
   cn,
+  copyTextWithFallback,
   escapeHtml,
   observeResponsiveGrid,
   renderSkeletonCards,
@@ -47,39 +52,6 @@ function formatCompactParts(val: number): { num: string; unit: string } {
     };
   }
   return { num: String(n), unit: "" };
-}
-
-function copyTextWithFallback(text: string): Promise<boolean> {
-  if (
-    typeof navigator !== "undefined" &&
-    navigator.clipboard &&
-    typeof navigator.clipboard.writeText === "function"
-  ) {
-    return navigator.clipboard
-      .writeText(text)
-      .then(() => true)
-      .catch(() => fallbackExecCopy(text));
-  }
-  return Promise.resolve(fallbackExecCopy(text));
-}
-
-function fallbackExecCopy(text: string): boolean {
-  if (typeof document === "undefined") return false;
-  try {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    ta.style.left = "-9999px";
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return Boolean(ok);
-  } catch {
-    return false;
-  }
 }
 
 export function mount(container: HTMLElement): ViewCleanup {
@@ -483,6 +455,9 @@ export function mount(container: HTMLElement): ViewCleanup {
         t("search.noResultsTitle", { query: trimmed })
       )}</p><p class="empty-state-desc">${escapeHtml(t("search.noResultsDesc"))}</p>`;
     } else {
+      const emptyStack = document.createElement("div");
+      emptyStack.className = "search-empty-stack";
+
       const pulseWrap = document.createElement("div");
       pulseWrap.className = "search-pulse-card";
 
@@ -582,8 +557,39 @@ export function mount(container: HTMLElement): ViewCleanup {
         });
       });
 
-      pulseWrap.appendChild(contactBtn);
+      const guideLink = document.createElement("a");
+      guideLink.className = "search-contact-btn search-guide-link";
+      guideLink.href = BOOKMARK_PAGE_URL;
+      guideLink.target = "_blank";
+      guideLink.rel = "noopener noreferrer";
+      guideLink.tabIndex = 0;
+      guideLink.setAttribute("aria-label", t("search.bookmarkAria"));
+      guideLink.title = t("search.bookmarkAria");
+
+      const guideMain = document.createElement("span");
+      guideMain.className = "search-contact-main";
+      guideMain.innerHTML = icons.compass("search-contact-icon", 16);
+
+      const guideText = document.createElement("span");
+      guideText.className = "search-contact-text";
+      guideText.textContent = BOOKMARK_PAGE_HOST;
+      guideMain.appendChild(guideText);
+
+      const guideBadge = document.createElement("span");
+      guideBadge.className = "search-guide-badge-inner";
+      guideBadge.innerHTML = `<span>${escapeHtml(
+        t("search.bookmarkBadge")
+      )}</span>${icons.externalLink("search-guide-ext-icon", 12)}`;
+
+      guideLink.append(guideMain, guideBadge);
+
+      pulseWrap.append(contactBtn, guideLink);
+      emptyStack.appendChild(pulseWrap);
+
       if (AUTHOR_NOTE) {
+        const noteCard = document.createElement("div");
+        noteCard.className = "search-note-card";
+
         const noteRow = document.createElement("div");
         noteRow.className = "search-author-note";
         noteRow.innerHTML = icons.messageSquare("search-note-icon", 16);
@@ -593,9 +599,10 @@ export function mount(container: HTMLElement): ViewCleanup {
         noteText.textContent = AUTHOR_NOTE;
         noteRow.appendChild(noteText);
 
-        pulseWrap.appendChild(noteRow);
+        noteCard.appendChild(noteRow);
+        emptyStack.appendChild(noteCard);
       }
-      emptyWrap.appendChild(pulseWrap);
+      emptyWrap.appendChild(emptyStack);
     }
     stage.replaceChildren(emptyWrap);
   }

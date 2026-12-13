@@ -2126,10 +2126,18 @@ svg {
   text-underline-offset: 3px;
 }
 
-/* Search Empty-State 7-Day Traffic & Contact Card */
-.search-pulse-card {
+/* Search Empty-State 7-Day Traffic, Contact & Note Cards */
+.search-empty-stack {
   width: 100%;
   max-width: 460px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.search-pulse-card,
+.search-note-card {
+  width: 100%;
   border-radius: 18px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   background-color: rgba(255, 255, 255, 0.02);
@@ -2305,12 +2313,45 @@ svg {
   color: #ffffff;
 }
 
+.search-guide-link {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  text-decoration: none;
+}
+
+.search-guide-badge-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.62);
+  white-space: nowrap;
+  transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1), color 180ms ease;
+}
+
+.search-guide-ext-icon {
+  flex-shrink: 0;
+}
+
+@media (hover: hover) {
+  .search-guide-link:hover .search-guide-badge-inner {
+    color: #ffffff;
+    transform: scale(1.06);
+  }
+}
+
+.search-guide-link:focus-visible .search-guide-badge-inner {
+  color: #ffffff;
+  transform: scale(1.06);
+}
+
 .search-author-note {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   padding: 14px 18px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
   text-align: left;
 }
 
@@ -2331,6 +2372,10 @@ svg {
 }
 
 @media (min-width: 640px) {
+  .search-empty-stack {
+    gap: 12px;
+  }
+
   .search-pulse-header {
     padding: 15px 24px;
   }
@@ -2341,7 +2386,7 @@ svg {
   }
 
   .search-pulse-metrics {
-    padding: 34px 24px;
+    padding: 26px 24px;
   }
 
   .search-pulse-num {
@@ -2357,11 +2402,15 @@ svg {
   }
 
   .search-contact-btn {
-    padding: 17px 24px;
+    padding: 15px 24px;
   }
 
   .search-contact-text {
     font-size: 15px;
+  }
+
+  .search-guide-badge-inner {
+    font-size: 12.5px;
   }
 
   .search-author-note {
@@ -5153,6 +5202,146 @@ svg {
 }
 
 /* =========================================================
+   First-Visit Permanent Bookmark Modal
+   ========================================================= */
+
+.guide-modal-body {
+  gap: 16px;
+}
+
+.guide-modal-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.guide-url-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 16px;
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.guide-url-link {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+  outline: none;
+  border-radius: 10px;
+  padding: 6px 4px;
+  color: #ffffff;
+  text-decoration: none;
+  transition: color 180ms ease;
+}
+
+.guide-url-link:focus-visible {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+.guide-url-link-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.guide-url-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.guide-url-ext-icon {
+  color: rgba(255, 255, 255, 0.5);
+  flex-shrink: 0;
+  transition: color 180ms ease;
+}
+
+@media (hover: hover) {
+  .guide-url-link:hover .guide-url-link-inner {
+    transform: scale(1.03);
+  }
+
+  .guide-url-link:hover .guide-url-ext-icon {
+    color: #ffffff;
+  }
+}
+
+.guide-url-link:focus-visible .guide-url-link-inner {
+  transform: scale(1.03);
+}
+
+.guide-url-link:focus-visible .guide-url-ext-icon {
+  color: #ffffff;
+}
+
+.guide-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  background-color: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease;
+}
+
+@media (hover: hover) {
+  .guide-copy-btn:hover {
+    background-color: rgba(255, 255, 255, 0.18);
+    border-color: rgba(255, 255, 255, 0.35);
+  }
+
+  .guide-copy-btn:hover .guide-copy-btn-inner {
+    transform: scale(1.06);
+  }
+}
+
+.guide-copy-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+.guide-copy-btn:focus-visible .guide-copy-btn-inner {
+  transform: scale(1.06);
+}
+
+.guide-copy-btn.is-copied {
+  background-color: rgba(20, 83, 45, 0.45);
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #bbf7d0;
+}
+
+.guide-copy-btn-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+/* =========================================================
    Desktop Pointer Hover Compositing Guard (All Enlarge Targets)
    NOTE: Keep translate3d(0, 0, 0) + will-change: transform + backface-visibility: hidden
    scoped to @media (hover: hover) and (pointer: fine) so Chromium does not demote
@@ -5170,6 +5359,7 @@ svg {
   .sync-btn-inner,
   .search-clear-inner,
   .search-copy-btn-inner,
+  .search-guide-badge-inner,
   .media-card-remove-icon,
   .back-btn-inner,
   .player-action-btn-inner,
@@ -5182,7 +5372,9 @@ svg {
   .manual-search-submit-inner,
   .manual-match-inner,
   .sync-modal-close-icon,
-  .sync-action-btn-inner {
+  .sync-action-btn-inner,
+  .guide-url-link-inner,
+  .guide-copy-btn-inner {
     transform: translate3d(0, 0, 0) scale(1);
     will-change: transform;
     backface-visibility: hidden;
@@ -5236,7 +5428,9 @@ svg {
   .episodes-grid--list .episode-btn:hover .episode-btn-inner,
   .episodes-grid--list .episode-btn:focus-visible .episode-btn-inner,
   .manual-match-item:hover .manual-match-inner,
-  .manual-match-item:focus-visible .manual-match-inner {
+  .manual-match-item:focus-visible .manual-match-inner,
+  .guide-url-link:hover .guide-url-link-inner,
+  .guide-url-link:focus-visible .guide-url-link-inner {
     transform: translate3d(0, 0, 0) scale(1.03);
   }
 
@@ -5266,7 +5460,11 @@ svg {
   .sync-choice-btn:hover .sync-action-btn-inner,
   .sync-choice-btn:focus-visible .sync-action-btn-inner,
   .move-action-btn:hover .sync-action-btn-inner,
-  .move-action-btn:focus-visible .sync-action-btn-inner {
+  .move-action-btn:focus-visible .sync-action-btn-inner,
+  .search-guide-link:hover .search-guide-badge-inner,
+  .search-guide-link:focus-visible .search-guide-badge-inner,
+  .guide-copy-btn:hover .guide-copy-btn-inner,
+  .guide-copy-btn:focus-visible .guide-copy-btn-inner {
     transform: translate3d(0, 0, 0) scale(1.06);
   }
 }
@@ -5377,6 +5575,7 @@ html.no-focus-visible .clear-history-btn-inner,
 html.no-focus-visible .sync-btn-inner,
 html.no-focus-visible .search-clear-inner,
 html.no-focus-visible .search-copy-btn-inner,
+html.no-focus-visible .search-guide-badge-inner,
 html.no-focus-visible .media-card-remove-icon,
 html.no-focus-visible .player-action-btn-inner,
 html.no-focus-visible .server-pill-inner,
@@ -5388,7 +5587,9 @@ html.no-focus-visible .episode-btn-inner,
 html.no-focus-visible .manual-search-submit-inner,
 html.no-focus-visible .manual-match-inner,
 html.no-focus-visible .sync-modal-close-icon,
-html.no-focus-visible .sync-action-btn-inner {
+html.no-focus-visible .sync-action-btn-inner,
+html.no-focus-visible .guide-url-link-inner,
+html.no-focus-visible .guide-copy-btn-inner {
   will-change: auto !important;
   backface-visibility: visible !important;
   -webkit-backface-visibility: visible !important;
@@ -5426,8 +5627,40 @@ html.no-focus-visible .sync-btn:focus,
 html.no-focus-visible .sync-modal-close:focus,
 html.no-focus-visible .sync-stop-btn:focus,
 html.no-focus-visible .sync-choice-btn:focus,
-html.no-focus-visible .move-action-btn--secondary:focus {
+html.no-focus-visible .move-action-btn--secondary:focus,
+html.no-focus-visible .guide-url-link:focus,
+html.no-focus-visible .guide-copy-btn:focus {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+html.no-focus-visible .search-contact-btn:focus {
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.85);
+  color: #ffffff;
+}
+
+html.no-focus-visible .search-contact-btn:focus .search-contact-text {
+  color: #ffffff;
+}
+
+html.no-focus-visible .search-contact-btn:focus .search-copy-btn-inner {
+  transform: scale(1.2);
+}
+
+html.no-focus-visible .search-guide-link:focus .search-guide-badge-inner {
+  color: #ffffff;
+  transform: scale(1.06);
+}
+
+html.no-focus-visible .guide-url-link:focus .guide-url-link-inner {
+  transform: scale(1.03);
+}
+
+html.no-focus-visible .guide-url-link:focus .guide-url-ext-icon {
+  color: #ffffff;
+}
+
+html.no-focus-visible .guide-copy-btn:focus .guide-copy-btn-inner {
+  transform: scale(1.06);
 }
 
 html.no-focus-visible .move-action-btn--primary:focus {
@@ -5602,6 +5835,8 @@ html.ios-standalone .modal-backdrop {
   html[lang="en"] .clear-history-btn-inner > span,
   html[lang="en"] .sync-btn-inner > span:not(.sync-btn-dot),
   html[lang="en"] .sync-action-btn-inner,
+  html[lang="en"] .guide-copy-btn-inner > span,
+  html[lang="en"] .search-guide-badge-inner > span,
   html[lang="en"] .bottom-nav-link-inner > span,
   .imdb-btn .player-action-btn-inner > span,
   .lang-toggle-btn[data-lang="en"] .lang-toggle-btn-label,
@@ -5641,6 +5876,10 @@ html.ios-standalone .modal-backdrop {
     margin-left: 8px;
   }
 
+  .search-empty-stack > * + * {
+    margin-top: 10px;
+  }
+
   .search-pulse-header > * + * {
     margin-left: 12px;
   }
@@ -5659,6 +5898,10 @@ html.ios-standalone .modal-backdrop {
 
   .search-contact-btn > * + * {
     margin-left: 12px;
+  }
+
+  .search-guide-badge-inner > * + * {
+    margin-left: 4px;
   }
 
   .search-author-note > * + * {
@@ -5736,6 +5979,22 @@ html.ios-standalone .modal-backdrop {
 
   .move-modal-actions > * + * {
     margin-top: 8px;
+  }
+
+  .guide-modal-body > * + * {
+    margin-top: 16px;
+  }
+
+  .guide-url-box > * + * {
+    margin-left: 10px;
+  }
+
+  .guide-url-link-inner > * + * {
+    margin-left: 6px;
+  }
+
+  .guide-copy-btn-inner > * + * {
+    margin-left: 5px;
   }
 
   .media-card > * + *,
