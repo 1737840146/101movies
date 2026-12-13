@@ -646,36 +646,10 @@ export function mount(
     const infoCol = document.createElement("div");
     infoCol.className = "now-playing-popover-info";
 
-    const headerRow = document.createElement("div");
-    headerRow.className = "now-playing-popover-header";
-
     const titleEl = document.createElement("h3");
     titleEl.className = "now-playing-popover-title";
     titleEl.textContent = primaryTitle;
-
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "episodes-popover-close now-playing-popover-close";
-    closeBtn.tabIndex = 0;
-    closeBtn.setAttribute("aria-label", t("player.infoCloseAria"));
-    closeBtn.innerHTML = `<span class="popover-icon-inner">${icons.x(
-      "",
-      14,
-      2
-    )}</span>`;
-    closeBtn.addEventListener(
-      "click",
-      (e) => {
-        e.stopPropagation();
-        closeNowPlayingInfo();
-        if (e.detail === 0) {
-          nowPlayingBtn.focus({ preventScroll: true });
-        }
-      },
-      { signal }
-    );
-    headerRow.append(titleEl, closeBtn);
-    infoCol.appendChild(headerRow);
+    infoCol.appendChild(titleEl);
 
     if (secondaryTitle) {
       const subEl = document.createElement("p");

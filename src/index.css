@@ -2759,13 +2759,6 @@ svg {
   gap: 6px;
 }
 
-.now-playing-popover-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
 .now-playing-popover-title {
   margin: 0;
   font-size: 15px;
@@ -2776,12 +2769,6 @@ svg {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-.now-playing-popover-close {
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
 }
 
 .now-playing-popover-subtitle {
@@ -6271,10 +6258,6 @@ html.ios-standalone .modal-backdrop {
 
   .now-playing-popover-info > * + * {
     margin-top: 6px;
-  }
-
-  .now-playing-popover-header > * + * {
-    margin-left: 8px;
   }
 
   .now-playing-popover-meta > * + * {
