@@ -24,7 +24,7 @@ import {
 import type { ViewCleanup } from "./Home";
 import authorNoteRaw from "../../NOTE.txt?raw";
 
-const CONTACT_EMAIL = "helloworld.sandbox875@passinbox.com";
+const CONTACT_EMAIL = "email@101movies.cc";
 const AUTHOR_NOTE = authorNoteRaw.trim();
 
 interface PulseStats {

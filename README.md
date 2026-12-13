@@ -68,6 +68,10 @@ npm run dev
 
 This repository contains only the frontend interface and metadata or playback utilities. It does not host, store, or bundle any video files or third party streaming sources. You must provide your own API keys and endpoints to self host.
 
+## Contact
+
+For questions, feedback, or general inquiries, reach out at [email@101movies.cc](mailto:email@101movies.cc).
+
 ## License
 
 [AGPL-3.0](LICENSE)
