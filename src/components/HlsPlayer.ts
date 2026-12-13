@@ -26,6 +26,10 @@ import {
   SurroundUpmixerController,
 } from "./SurroundUpmixer";
 import {
+  createTsPtsAdDetector,
+  TsPtsAdDetectorController,
+} from "./TsPtsAdDetector";
+import {
   createVideoUpscaler,
   isDesktopUpscaleSupported,
   readUpscalePreference,
@@ -118,6 +122,8 @@ function createAdFilterPlaylistLoader(HlsCtor: typeof HlsType): any {
 
   function AdFilterPlaylistLoader(this: any, config: any) {
     this._inner = new BaseLoader(config);
+    this._aborted = false;
+    this._destroyed = false;
   }
 
   Object.defineProperty(AdFilterPlaylistLoader.prototype, "context", {
@@ -149,6 +155,7 @@ function createAdFilterPlaylistLoader(HlsCtor: typeof HlsType): any {
     callbacks: any
   ) {
     const inner = this._inner;
+    this._aborted = false;
     const isPlaylist =
       context && (context.type === "level" || context.type === "manifest");
 
@@ -192,12 +199,17 @@ function createAdFilterPlaylistLoader(HlsCtor: typeof HlsType): any {
   };
 
   AdFilterPlaylistLoader.prototype.abort = function (this: any) {
+    if (this._aborted || this._destroyed) return;
+    this._aborted = true;
     if (this._inner && typeof this._inner.abort === "function") {
       this._inner.abort();
     }
   };
 
   AdFilterPlaylistLoader.prototype.destroy = function (this: any) {
+    if (this._destroyed) return;
+    this._destroyed = true;
+    this._aborted = true;
     if (this._inner && typeof this._inner.destroy === "function") {
       this._inner.destroy();
     }
@@ -241,6 +253,8 @@ function createMainFragCaptureLoader(
 
   function MainFragCaptureLoader(this: any, config: any) {
     this._inner = new BaseLoader(config);
+    this._aborted = false;
+    this._destroyed = false;
   }
 
   Object.defineProperty(MainFragCaptureLoader.prototype, "context", {
@@ -272,6 +286,7 @@ function createMainFragCaptureLoader(
     callbacks: any
   ) {
     const inner = this._inner;
+    this._aborted = false;
     const hasFrag = Boolean(context && context.frag);
     const wrappedCallbacks =
       hasFrag && callbacks && typeof callbacks.onSuccess === "function"
@@ -304,12 +319,17 @@ function createMainFragCaptureLoader(
   };
 
   MainFragCaptureLoader.prototype.abort = function (this: any) {
+    if (this._aborted || this._destroyed) return;
+    this._aborted = true;
     if (this._inner && typeof this._inner.abort === "function") {
       this._inner.abort();
     }
   };
 
   MainFragCaptureLoader.prototype.destroy = function (this: any) {
+    if (this._destroyed) return;
+    this._destroyed = true;
+    this._aborted = true;
     if (this._inner && typeof this._inner.destroy === "function") {
       this._inner.destroy();
     }
@@ -430,6 +450,7 @@ export function createHlsPlayer(
   let upscaler: VideoUpscalerController | null = null;
   let danmaku: DanmakuOverlayController | null = null;
   let seekPreview: SeekPreviewController | null = null;
+  let ptsAdDetector: TsPtsAdDetectorController | null = null;
   let surround: SurroundUpmixerController | null = null;
   let controls: PlayerControlsController | null = null;
   const desktopDanmaku = isDesktopDanmakuSupported();
@@ -753,6 +774,12 @@ export function createHlsPlayer(
     });
   }
 
+  ptsAdDetector = createTsPtsAdDetector({
+    video,
+    getHls: () => hls,
+    isInitialSeekPending: () => pendingSeek > 0 && !initialSeekApplied,
+  });
+
   surround = createSurroundUpmixer({
     video,
     isMseActive: () => !isMp4 && hls !== null,
@@ -846,6 +873,7 @@ export function createHlsPlayer(
   video.addEventListener(
     "timeupdate",
     () => {
+      ptsAdDetector?.onTimeUpdate();
       if (video.currentTime > 0) {
         if (
           initialSeekApplied &&
@@ -883,10 +911,53 @@ export function createHlsPlayer(
     lastTrackedTime = -1;
     continuousPlayStartMs = 0;
   };
-  video.addEventListener("pause", resetTrackingSegment, { signal });
-  video.addEventListener("waiting", resetTrackingSegment, { signal });
-  video.addEventListener("seeking", resetTrackingSegment, { signal });
-  video.addEventListener("stalled", resetTrackingSegment, { signal });
+  video.addEventListener(
+    "pause",
+    () => {
+      resetTrackingSegment();
+      ptsAdDetector?.onPlaybackStateChange();
+    },
+    { signal }
+  );
+  video.addEventListener(
+    "waiting",
+    () => {
+      resetTrackingSegment();
+      ptsAdDetector?.onPlaybackStateChange();
+    },
+    { signal }
+  );
+  video.addEventListener(
+    "seeking",
+    () => {
+      resetTrackingSegment();
+      ptsAdDetector?.onSeek();
+      ptsAdDetector?.onPlaybackStateChange();
+    },
+    { signal }
+  );
+  video.addEventListener(
+    "stalled",
+    () => {
+      resetTrackingSegment();
+      ptsAdDetector?.onPlaybackStateChange();
+    },
+    { signal }
+  );
+  video.addEventListener(
+    "play",
+    () => {
+      ptsAdDetector?.onPlaybackStateChange();
+    },
+    { signal }
+  );
+  video.addEventListener(
+    "ratechange",
+    () => {
+      ptsAdDetector?.onPlaybackStateChange();
+    },
+    { signal }
+  );
   video.addEventListener(
     "error",
     () => {
@@ -946,6 +1017,7 @@ export function createHlsPlayer(
 
   const destroyHlsInstance = () => {
     clearNetworkRetryTimer();
+    ptsAdDetector?.reset();
     seekPreview?.reset();
     if (hls) {
       try {
@@ -1000,12 +1072,11 @@ export function createHlsPlayer(
 
     if (Hls && Hls.isSupported()) {
       const pLoader = createAdFilterPlaylistLoader(Hls);
-      const fLoader = seekPreview
-        ? createMainFragCaptureLoader(Hls, (frag, payload) => {
-            if (destroyed || gen !== playbackGen) return;
-            seekPreview?.onMainFragLoaded(frag, payload);
-          })
-        : undefined;
+      const fLoader = createMainFragCaptureLoader(Hls, (frag, payload) => {
+        if (destroyed || gen !== playbackGen) return;
+        ptsAdDetector?.onFragPayload(frag, payload);
+        seekPreview?.onMainFragLoaded(frag, payload);
+      });
       // NOTE: DO NOT raise buffer limits; capped for low-RAM Smart TVs (Samsung Tizen 4.0) to avoid OOM crashes.
       hls = new Hls({
         enableWorker: true,
@@ -1056,12 +1127,23 @@ export function createHlsPlayer(
       hls.attachMedia(video);
       surround?.onPlaybackSourceChanged();
 
-      if (seekPreview) {
-        hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
-          if (destroyed || gen !== playbackGen) return;
-          seekPreview?.onMainFragLoaded(data.frag, data.payload);
-        });
-      }
+      hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
+        if (destroyed || gen !== playbackGen) return;
+        if (data.payload instanceof ArrayBuffer && data.payload.byteLength > 0) {
+          ptsAdDetector?.onFragPayload(data.frag, data.payload);
+        }
+        seekPreview?.onMainFragLoaded(data.frag, data.payload);
+      });
+
+      hls.on(Hls.Events.INIT_PTS_FOUND, (_, data) => {
+        if (destroyed || gen !== playbackGen) return;
+        ptsAdDetector?.onInitPtsFound(data.frag, data.initPTS, data.timescale);
+      });
+
+      hls.on(Hls.Events.FRAG_BUFFERED, () => {
+        if (destroyed || gen !== playbackGen) return;
+        ptsAdDetector?.onFragBuffered();
+      });
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
         if (destroyed || gen !== playbackGen) return;
@@ -1429,6 +1511,8 @@ export function createHlsPlayer(
       danmaku = null;
       seekPreview?.destroy();
       seekPreview = null;
+      ptsAdDetector?.destroy();
+      ptsAdDetector = null;
       surround?.destroy();
       surround = null;
       upscaler?.destroy();
