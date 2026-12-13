@@ -38,6 +38,149 @@ const LIMITER_THRESHOLD = 0.891;
 const LIMITER_CEILING = 0.98;
 const LIMITER_HEADROOM = LIMITER_CEILING - LIMITER_THRESHOLD;
 
+// Cinema post-processing around the decoder. cinema:false restores the previous sound.
+const DIALOG_CENTER_IMAGE = 0.90; // Tighter FC anchor for coherent, centred voice-band dialogue
+const VOICE_LO_HZ_START = 220.0;
+const VOICE_LO_HZ_END = 400.0;
+const VOICE_HI_HZ_START = 3200.0;
+const VOICE_HI_HZ_END = 5500.0;
+const DIALOG_SCORE_LO = 0.78;
+const DIALOG_SCORE_HI = 0.96;
+const STATS_RETAIN = 0.8; // ~50 ms cross-spectrum averaging
+const STEER_RETAIN = 0.4; // Per-bin steering smoothing, released on local/subband onsets
+const TRANSIENT_FRONT = 0.50; // Pull HF transient splatter forward to same-side front
+const HF_BAND_EDGES_HZ = [1000.0, 2000.0, 4000.0, 8000.0, 24000.0];
+const HF_BAND_FLOOR_PER_BIN = 0.12; // ~ -42 dBFS broadband-equivalent noise gate scaled per sub-band
+const SHELF_HZ = 7000.0;
+const SHELF_GAIN = 0.6; // ~ -2.25 dB surround air roll-off near Nyquist
+const ALLPASS_G = 0.40;
+const CINEMA_FADE_SAMPLES = 1536; // 3 hops (~32 ms at 48 kHz) click-free live cinema transition
+// [output channel, pre-delay ms, allpass delays ms] - symmetric L/R delays avoid Haas bias
+const SURROUND_POST = {
+  6: [
+    [4, 12.0, [1.31, 2.98, 4.73]],
+    [5, 12.0, [1.73, 2.69, 5.27]],
+  ],
+  8: [
+    [4, 18.0, [1.85, 3.73, 5.85]],
+    [5, 18.0, [2.27, 3.35, 6.65]],
+    [6, 12.0, [1.31, 2.98, 4.73]],
+    [7, 12.0, [1.73, 2.69, 5.27]],
+  ],
+};
+
+function ramp(v, lo, hi) {
+  const t = (v - lo) / (hi - lo);
+  return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+}
+
+// Pre-delay -> 3 alternating-polarity unity-gain allpasses -> gentle high shelf (zero allocation)
+class SurroundPost {
+  constructor(sampleRate, delayMs, allpassMs) {
+    const len = (ms) => Math.max(1, Math.round((ms * sampleRate) / 1000));
+    this.dBuf = new Float32Array(len(delayMs));
+    this.a1Buf = new Float32Array(len(allpassMs[0]));
+    this.a2Buf = new Float32Array(len(allpassMs[1]));
+    this.a3Buf = new Float32Array(len(allpassMs[2]));
+    this.dPos = 0;
+    this.a1Pos = 0;
+    this.a2Pos = 0;
+    this.a3Pos = 0;
+    this.a = Math.exp((-2.0 * Math.PI * SHELF_HZ) / sampleRate);
+    this.lp = 0.0;
+  }
+
+  reset() {
+    this.dBuf.fill(0);
+    this.a1Buf.fill(0);
+    this.a2Buf.fill(0);
+    this.a3Buf.fill(0);
+    this.dPos = 0;
+    this.a1Pos = 0;
+    this.a2Pos = 0;
+    this.a3Pos = 0;
+    this.lp = 0.0;
+  }
+
+  process(buf) {
+    const dBuf = this.dBuf;
+    const a1Buf = this.a1Buf;
+    const a2Buf = this.a2Buf;
+    const a3Buf = this.a3Buf;
+    const dLen = dBuf.length;
+    const a1Len = a1Buf.length;
+    const a2Len = a2Buf.length;
+    const a3Len = a3Buf.length;
+    let dPos = this.dPos;
+    let a1Pos = this.a1Pos;
+    let a2Pos = this.a2Pos;
+    let a3Pos = this.a3Pos;
+    let lp = this.lp;
+    const a = this.a;
+    const g = ALLPASS_G;
+    const shelfGain = SHELF_GAIN;
+    const n = buf.length;
+
+    for (let k = 0; k < n; k++) {
+      // Pre-delay
+      let v = dBuf[dPos];
+      dBuf[dPos] = buf[k];
+      dPos += 1;
+      if (dPos === dLen) dPos = 0;
+
+      // Allpass stage 1 (+g)
+      const old1 = a1Buf[a1Pos];
+      let w1 = v + g * old1;
+      if (w1 > -1e-24 && w1 < 1e-24) w1 = 0;
+      a1Buf[a1Pos] = w1;
+      v = old1 - g * w1;
+      a1Pos += 1;
+      if (a1Pos === a1Len) a1Pos = 0;
+
+      // Allpass stage 2 (-g)
+      const old2 = a2Buf[a2Pos];
+      let w2 = v - g * old2;
+      if (w2 > -1e-24 && w2 < 1e-24) w2 = 0;
+      a2Buf[a2Pos] = w2;
+      v = old2 + g * w2;
+      a2Pos += 1;
+      if (a2Pos === a2Len) a2Pos = 0;
+
+      // Allpass stage 3 (+g)
+      const old3 = a3Buf[a3Pos];
+      let w3 = v + g * old3;
+      if (w3 > -1e-24 && w3 < 1e-24) w3 = 0;
+      a3Buf[a3Pos] = w3;
+      v = old3 - g * w3;
+      a3Pos += 1;
+      if (a3Pos === a3Len) a3Pos = 0;
+
+      // Gentle HF shelf
+      lp = v + a * (lp - v);
+      if (lp > -1e-24 && lp < 1e-24) lp = 0;
+      buf[k] = lp + shelfGain * (v - lp);
+    }
+
+    this.dPos = dPos;
+    this.a1Pos = a1Pos;
+    this.a2Pos = a2Pos;
+    this.a3Pos = a3Pos;
+    this.lp = lp;
+  }
+
+  processBlended(buf, tmp, mixStart, mixStep) {
+    tmp.set(buf);
+    this.process(tmp);
+    const n = buf.length;
+    let m = mixStart;
+    for (let k = 0; k < n; k++) {
+      const clamped = m < 0 ? 0 : m > 1 ? 1 : m;
+      buf[k] = buf[k] * (1.0 - clamped) + tmp[k] * clamped;
+      m += mixStep;
+    }
+  }
+}
+
 const CHANNEL_MAPS = {
   map_5point1_lf: new Float32Array([0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.054079,0.13605,0.11031,0.083738,0.058746,0.03616,0.022585,0.018356,0.012179,0.0043961,0,0,0,0,0,0,0,0,0,0,0,0.11103,0.16562,0.18635,0.15778,0.12791,0.12403,0.10709,0.090176,0.070512,0.049741,0.027549,0.011727,0.0013628,0,0,0,0,0,0,0,0,0.17535,0.20208,0.21809,0.22862,0.21842,0.20197,0.18341,0.15706,0.13031,0.10103,0.068601,0.041975,0.018696,0.0039144,0,0,0,0,0,0,0,0.24362,0.24543,0.25563,0.27972,0.28786,0.26979,0.24789,0.21805,0.18569,0.14921,0.10871,0.073541,0.041097,0.017152,0.0038597,0,0,0,0,0,0,0.3173,0.29703,0.31848,0.33006,0.33185,0.32571,0.30203,0.27305,0.23691,0.19431,0.14844,0.10174,0.061737,0.03134,0.010908,0.0013625,0,0,0,0,0,0.39394,0.36121,0.3753,0.38051,0.37306,0.35451,0.33178,0.30958,0.28023,0.23726,0.18262,0.12638,0.07899,0.043546,0.017841,0.00044495,0,0,0,0,0,0.47562,0.43164,0.43211,0.42477,0.4019,0.37291,0.34131,0.31385,0.29675,0.2674,0.21259,0.14347,0.086077,0.046322,0.012467,0,0,0,0,0,0,0.55484,0.49969,0.48539,0.45665,0.41889,0.37886,0.33895,0.30764,0.28138,0.2723,0.23279,0.14674,0.083778,0.032293,0.0048976,0,0,0,0,0,0,0.63203,0.56664,0.52742,0.47709,0.42408,0.37424,0.33419,0.30176,0.27482,0.25011,0.23665,0.1471,0.082204,0.040759,0.015195,0.0028496,0,0,0,0,0,0.70711,0.63601,0.56403,0.49301,0.42572,0.37154,0.33227,0.30051,0.27246,0.24769,0.22385,0.17996,0.13303,0.089089,0.051572,0.021112,0.0019269,0,0,0,0,0.77384,0.69829,0.59208,0.49896,0.42627,0.37547,0.33559,0.30342,0.27695,0.2532,0.24555,0.24096,0.202,0.15312,0.099312,0.049149,0.01419,0,0,0,0,0.83292,0.75424,0.62497,0.51188,0.43577,0.38288,0.34157,0.31064,0.28485,0.27588,0.27011,0.26791,0.24233,0.19874,0.14444,0.081488,0.031102,0.0022352,0,0,0,0.88048,0.80823,0.66178,0.53219,0.45043,0.39421,0.35046,0.32046,0.30985,0.30176,0.29791,0.28855,0.26277,0.22895,0.1783,0.11122,0.048526,0.0073556,0,0,0,0.91982,0.8564,0.6966,0.55364,0.46596,0.41011,0.36623,0.3499,0.34025,0.33348,0.32389,0.30536,0.27602,0.24046,0.19967,0.13416,0.066173,0.014462,0,0,0,0.94888,0.8756,0.72118,0.58509,0.49378,0.42727,0.40951,0.39303,0.37927,0.36377,0.34295,0.31626,0.28156,0.24129,0.19667,0.15218,0.075526,0.017441,0,0,0,0.9703,0.87092,0.76228,0.60765,0.51716,0.48514,0.45531,0.43328,0.40894,0.38299,0.35389,0.31939,0.27862,0.23237,0.18465,0.12881,0.081296,0.019071,0,0,0,0.98481,0.85688,0.73952,0.62982,0.5767,0.53382,0.4939,0.46098,0.42667,0.39124,0.35254,0.31034,0.26195,0.20782,0.15167,0.09417,0.04946,0.016531,0,0,0,0.99396,0.83616,0.71307,0.68155,0.64457,0.57478,0.52315,0.47464,0.42859,0.38222,0.33181,0.27965,0.21975,0.15464,0.094607,0.047925,0.0098814,0.0024671,0,0,0,0.99855,0.81216,0.78057,0.73849,0.68375,0.61653,0.5369,0.46213,0.39741,0.33339,0.26339,0.19725,0.13069,0.067274,0.019339,0.0021311,0,0,0,0,0,1,0.94446,0.8823,0.80914,0.72626,0.63102,0.52519,0.40402,0.27711,0.14046,0,0,0,0,0,0,0,0,0,0,0]),
   map_5point1_cf: new Float32Array([0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.0019269,0.00062925,0,0,0,0,0,0,0,0.00059225,0.001914,0,0,0,0,0,0,0,0,0,0.0055425,0.0155,0.025167,0.017695,0.0063155,0.000010116,0,0,0.0062031,0.017508,0.025125,0.015305,0.0054168,0,0,0,0,0,0,0,0.0056317,0.024256,0.044322,0.061583,0.065405,0.041656,0.014688,4.0817e-19,0.014527,0.041389,0.065342,0.061236,0.044002,0.024003,0.005504,0,0,0,0,0,0.0019274,0.02644,0.05812,0.08731,0.11105,0.11767,0.10963,0.061306,0.017226,0.061006,0.10958,0.11735,0.11066,0.086884,0.057744,0.026151,0.0018503,0,0,0,0,0.016697,0.059451,0.104,0.13974,0.15702,0.15962,0.15223,0.13355,0.063692,0.13353,0.15211,0.15945,0.15675,0.13934,0.10352,0.059047,0.016456,0,0,0,1.2068e-18,0.038851,0.096919,0.15087,0.17987,0.18511,0.17445,0.15817,0.14379,0.13384,0.14378,0.15816,0.17444,0.18509,0.17981,0.15076,0.096821,0.038797,0,0,0,0.0063777,0.070344,0.14288,0.19068,0.2049,0.19453,0.1758,0.16036,0.14645,0.14681,0.14646,0.16036,0.1758,0.19453,0.20473,0.19031,0.14227,0.06984,0.0061903,0,0,0.017224,0.099719,0.18101,0.21822,0.2193,0.19777,0.17979,0.16475,0.16187,0.16149,0.16187,0.16477,0.1798,0.19777,0.21922,0.21792,0.18045,0.099116,0.016918,0,0,0.02596,0.12753,0.21148,0.23925,0.22819,0.20284,0.18535,0.18085,0.17814,0.17812,0.17814,0.18084,0.18536,0.20284,0.22818,0.23901,0.21095,0.12685,0.025562,0,0,0.03194,0.15144,0.23904,0.2564,0.23733,0.21182,0.20371,0.19964,0.19751,0.19694,0.1975,0.19963,0.20369,0.21184,0.23733,0.25621,0.23853,0.15068,0.031485,0,0,0.051138,0.17541,0.26062,0.27419,0.24713,0.23812,0.22985,0.2244,0.22133,0.22022,0.22132,0.22439,0.22984,0.2381,0.24715,0.274,0.26009,0.17455,0.050511,0,0,0.08308,0.18105,0.28155,0.29188,0.28632,0.27128,0.26327,0.25585,0.25151,0.25234,0.2515,0.25584,0.26325,0.27127,0.28627,0.29189,0.28098,0.18013,0.082312,0,0,0.11865,0.22314,0.29977,0.32517,0.33282,0.32312,0.31164,0.30095,0.2946,0.29542,0.29459,0.30094,0.31163,0.32308,0.33259,0.32473,0.29967,0.22211,0.11774,0,0,0.15601,0.26339,0.30497,0.3472,0.38198,0.39609,0.39135,0.3765,0.36616,0.36703,0.36615,0.37649,0.39123,0.39574,0.3814,0.34627,0.30393,0.26322,0.15497,0,0,0.19222,0.23448,0.28578,0.34732,0.4169,0.48293,0.51439,0.52067,0.52104,0.52661,0.52086,0.52026,0.51365,0.48176,0.41543,0.34579,0.28436,0.23319,0.19202,0,1.1102e-16,0.076479,0.15764,0.24801,0.34452,0.44874,0.55712,0.67263,0.78467,0.89574,1,0.89382,0.78261,0.67046,0.55485,0.4464,0.34213,0.24558,0.15519,0.074014,0]),
@@ -172,7 +315,7 @@ class Radix2FFT {
 }
 
 class FreeSurroundDSP {
-  constructor(targetChannels, sampleRate) {
+  constructor(targetChannels, sampleRate, cinema = true) {
     this.targetChannels = targetChannels === 8 ? 8 : 6;
     this.sampleRate = sampleRate || 48000;
     this.activeChannels = LAYOUT_CONFIGS[this.targetChannels];
@@ -209,6 +352,115 @@ class FreeSurroundDSP {
 
     this.fftRe = new Float64Array(FFT_SIZE);
     this.fftIm = new Float64Array(FFT_SIZE);
+
+    // Cinema post-processing state (all pre-allocated, zero GC)
+    this.cinema = Boolean(cinema);
+    this.cinemaTarget = this.cinema ? 1.0 : 0.0;
+    this.cinemaMix = this.cinemaTarget;
+    const postCfg = SURROUND_POST[this.targetChannels];
+    this.postCount = postCfg.length;
+    this.post = postCfg.map(([ch, ms, ap]) => ({
+      ch,
+      fx: new SurroundPost(this.sampleRate, ms, ap),
+    }));
+    this.postTmp = new Float32Array(HOP_SIZE);
+
+    const surrList = this.activeChannels.filter((c) => c.ch >= 4);
+    this.surrCount = surrList.length;
+    this.surrCh = new Int32Array(this.surrCount);
+    this.surrIsLeft = new Uint8Array(this.surrCount);
+    for (let i = 0; i < this.surrCount; i++) {
+      this.surrCh[i] = surrList[i].ch;
+      this.surrIsLeft[i] = surrList[i].xsf < 0 ? 1 : 0;
+    }
+
+    this.pll = new Float64Array(HALF_SIZE);
+    this.prr = new Float64Array(HALF_SIZE);
+    this.pcr = new Float64Array(HALF_SIZE);
+    this.steerX = new Float64Array(HALF_SIZE);
+    this.steerY = new Float64Array(HALF_SIZE);
+    this.steerY.fill(1.0);
+    this.binPow = new Float32Array(HALF_SIZE);
+
+    this.voiceW = new Float64Array(HALF_SIZE);
+    this.bassW = new Float64Array(HALF_SIZE);
+    this.hfW = new Float64Array(HALF_SIZE);
+    this.binToHfBand = new Int8Array(HALF_SIZE);
+    this.binToHfBand.fill(-1);
+
+    let voiceLoBin = HALF_SIZE;
+    let voiceHiBin = -1;
+    let bassHiBin = -1;
+    for (let f = 1; f < HALF_SIZE; f++) {
+      const hz = (f * this.sampleRate) / FFT_SIZE;
+      const vw =
+        ramp(hz, VOICE_LO_HZ_START, VOICE_LO_HZ_END) *
+        (1.0 - ramp(hz, VOICE_HI_HZ_START, VOICE_HI_HZ_END));
+      this.voiceW[f] = vw;
+      if (vw > 0) {
+        if (f < voiceLoBin) voiceLoBin = f;
+        voiceHiBin = f;
+      }
+      const bw = 1.0 - ramp(hz, 100.0, 200.0);
+      this.bassW[f] = bw;
+      if (bw > 0) bassHiBin = f;
+      this.hfW[f] = ramp(hz, 1000.0, 2000.0);
+    }
+    this.voiceLoBin = voiceLoBin;
+    this.voiceHiBin = voiceHiBin;
+    this.bassHiBin = bassHiBin;
+
+    const bandCount = HF_BAND_EDGES_HZ.length - 1;
+    this.hfBandCount = bandCount;
+    this.hfBandStart = new Int32Array(bandCount);
+    this.hfBandEnd = new Int32Array(bandCount);
+    this.hfBandFloor = new Float64Array(bandCount);
+    this.hfBandAvg = new Float64Array(bandCount);
+    this.hfBandTrans = new Float64Array(bandCount);
+    for (let b = 0; b < bandCount; b++) {
+      const startBin = Math.max(
+        1,
+        Math.min(HALF_SIZE, Math.ceil((HF_BAND_EDGES_HZ[b] * FFT_SIZE) / this.sampleRate))
+      );
+      const endBin = Math.max(
+        startBin,
+        Math.min(HALF_SIZE, Math.ceil((HF_BAND_EDGES_HZ[b + 1] * FFT_SIZE) / this.sampleRate))
+      );
+      this.hfBandStart[b] = startBin;
+      this.hfBandEnd[b] = endBin;
+      const width = endBin - startBin;
+      this.hfBandFloor[b] = width > 0 ? width * HF_BAND_FLOOR_PER_BIN : 1e12;
+      for (let f = startBin; f < endBin; f++) {
+        this.binToHfBand[f] = b;
+      }
+    }
+  }
+
+  resetCinemaState() {
+    for (let i = 0; i < this.postCount; i++) {
+      this.post[i].fx.reset();
+    }
+    this.pll.fill(0);
+    this.prr.fill(0);
+    this.pcr.fill(0);
+    this.steerX.fill(0);
+    this.steerY.fill(1.0);
+    this.binPow.fill(0);
+    this.hfBandAvg.fill(0);
+    this.hfBandTrans.fill(0);
+  }
+
+  setCinema(enabled, immediate = false) {
+    const next = Boolean(enabled);
+    const nextTarget = next ? 1.0 : 0.0;
+    this.cinema = next;
+    this.cinemaTarget = nextTarget;
+    if (immediate) {
+      this.cinemaMix = nextTarget;
+      this.resetCinemaState();
+    } else if (next && this.cinemaMix === 0.0) {
+      this.resetCinemaState();
+    }
   }
 
   reset() {
@@ -216,6 +468,8 @@ class FreeSurroundDSP {
     this.inR.fill(0);
     this.writePos = 0;
     this.readPos = 0;
+    this.cinemaMix = this.cinemaTarget;
+    this.resetCinemaState();
     for (let c = 0; c < this.targetChannels; c++) {
       this.ola[c].fill(0);
       this.readyOut[c].fill(0);
@@ -280,6 +534,66 @@ class FreeSurroundDSP {
     for (let c = 0; c < this.targetChannels; c++) {
       specRe[c][0] = 0;
       specIm[c][0] = 0;
+    }
+
+    const mixStart = this.cinemaMix;
+    let mixEnd = mixStart;
+    if (this.cinemaTarget !== mixStart) {
+      const fadeStep = HOP_SIZE / CINEMA_FADE_SAMPLES;
+      mixEnd =
+        this.cinemaTarget > mixStart
+          ? Math.min(1.0, mixStart + fadeStep)
+          : Math.max(0.0, mixStart - fadeStep);
+    }
+    const cinemaWeight = 0.5 * (mixStart + mixEnd);
+    const cinemaActive = cinemaWeight > 0.0;
+
+    const pll = this.pll;
+    const prr = this.prr;
+    const pcr = this.pcr;
+    const steerX = this.steerX;
+    const steerY = this.steerY;
+    const binPow = this.binPow;
+    const voiceW = this.voiceW;
+    const bassW = this.bassW;
+    const hfW = this.hfW;
+    const binToHfBand = this.binToHfBand;
+    const hfBandTrans = this.hfBandTrans;
+    const surrCh = this.surrCh;
+    const surrIsLeft = this.surrIsLeft;
+    const surrCount = this.surrCount;
+    const voiceLoBin = this.voiceLoBin;
+    const voiceHiBin = this.voiceHiBin;
+    const bassHiBin = this.bassHiBin;
+
+    if (cinemaActive) {
+      // Per-octave-band HF onset detector to avoid cross-band surround pumping
+      const bandCount = this.hfBandCount;
+      const hfBandStart = this.hfBandStart;
+      const hfBandEnd = this.hfBandEnd;
+      const hfBandFloor = this.hfBandFloor;
+      const hfBandAvg = this.hfBandAvg;
+      for (let b = 0; b < bandCount; b++) {
+        const startF = hfBandStart[b];
+        const endF = hfBandEnd[b];
+        let bandHf = 0.0;
+        for (let f = startF; f < endF; f++) {
+          const mf = FFT_SIZE - f;
+          const rF = fftRe[f];
+          const iF = fftIm[f];
+          const rM = fftRe[mf];
+          const iM = fftIm[mf];
+          bandHf += hfW[f] * 0.5 * (rF * rF + iF * iF + rM * rM + iM * iM);
+        }
+        const onset =
+          bandHf > hfBandFloor[b]
+            ? ramp(bandHf / (hfBandAvg[b] + 1e-9), 2.0, 6.0)
+            : 0.0;
+        const tr = Math.max(onset, hfBandTrans[b] * 0.6);
+        hfBandTrans[b] = tr < 1e-3 ? 0.0 : tr;
+        const avg = 0.85 * hfBandAvg[b] + 0.15 * bandHf;
+        hfBandAvg[b] = avg < 1e-18 ? 0.0 : avg;
+      }
     }
 
     // 2. Spectral-domain Kodi FreeSurround decoding (bins 1 .. N/2 - 1)
@@ -383,11 +697,62 @@ class FreeSurroundDSP {
       }
       x = clamp1(x * (FRONT_SEPARATION * (1.0 + y) * 0.5 + REAR_SEPARATION * (1.0 - y) * 0.5));
 
+      let centerImage = CENTER_IMAGE;
+      let centerSpread = CENTER_SPREAD;
+      if (cinemaActive) {
+        // Energy-gated, onset-released steering smoothing
+        const bPowNow = ampL * ampL + ampR * ampR;
+        let prevPow = binPow[f];
+        if (ampSum >= EPSILON) {
+          const localOnset =
+            bPowNow > 1e-10 ? ramp(bPowNow / (prevPow + 1e-12), 3.0, 8.0) : 0.0;
+          const bandIdx = binToHfBand[f];
+          const bandRel = bandIdx >= 0 ? hfBandTrans[bandIdx] : 0.0;
+          const rel = localOnset > bandRel ? localOnset : bandRel;
+          const keep = STEER_RETAIN * (1.0 - rel) * cinemaWeight;
+          x = steerX[f] = keep * steerX[f] + (1.0 - keep) * x;
+          y = steerY[f] = keep * steerY[f] + (1.0 - keep) * y;
+        }
+        prevPow = 0.75 * prevPow + 0.25 * bPowNow;
+        binPow[f] = prevPow < 1e-18 ? 0.0 : prevPow;
+
+        // Voice-band coherent dialogue center anchor
+        if (f >= voiceLoBin && f <= voiceHiBin) {
+          const b = 1.0 - STATS_RETAIN;
+          let pl = STATS_RETAIN * pll[f] + b * ampL * ampL;
+          let pr = STATS_RETAIN * prr[f] + b * ampR * ampR;
+          let cr = STATS_RETAIN * pcr[f] + b * (reL * reR + imL * imR);
+          if (pl < 1e-24) pl = 0.0;
+          if (pr < 1e-24) pr = 0.0;
+          if (cr > -1e-24 && cr < 1e-24) cr = 0.0;
+          pll[f] = pl;
+          prr[f] = pr;
+          pcr[f] = cr;
+          const pSum = pl + pr;
+          if (pSum > 1e-12 && cr > 0.0) {
+            const inPhaseCoh = cr / Math.sqrt(pl * pr + 1e-24);
+            const balance = 1.0 - Math.abs(pl - pr) / pSum;
+            const dialog =
+              voiceW[f] * ramp(inPhaseCoh * balance, DIALOG_SCORE_LO, DIALOG_SCORE_HI);
+            centerImage += (DIALOG_CENTER_IMAGE - CENTER_IMAGE) * dialog * cinemaWeight;
+            if (dialog > 0.0) {
+              centerSpread = Math.sqrt((1.0 - centerImage * centerImage) * 0.5);
+            }
+          }
+        }
+      }
+
       const ampTotal = Math.sqrt(ampL * ampL + ampR * ampR);
       const phaseC = Math.atan2(imL + imR, reL + reR);
       const phaseOf0 = phaseL;
       const phaseOf1 = phaseC;
       const phaseOf2 = phaseR;
+      const cosL = Math.cos(phaseOf0);
+      const sinL = Math.sin(phaseOf0);
+      const cosC = Math.cos(phaseOf1);
+      const sinC = Math.sin(phaseOf1);
+      const cosR = Math.cos(phaseOf2);
+      const sinR = Math.sin(phaseOf2);
 
       // Bilinear grid coordinates
       const gpx = (x + 1.0) * 0.5 * (GRID_RES - 1);
@@ -414,8 +779,8 @@ class FreeSurroundDSP {
           f < this.lowCutoffBin
             ? 1.0
             : 0.5 * (1.0 + Math.cos((Math.PI * (f - this.lowCutoffBin)) / (this.highCutoffBin - this.lowCutoffBin)));
-        specRe[3][f] = ampTotal * lfeLevel * Math.cos(phaseC);
-        specIm[3][f] = ampTotal * lfeLevel * Math.sin(phaseC);
+        specRe[3][f] = ampTotal * lfeLevel * cosC;
+        specIm[3][f] = ampTotal * lfeLevel * sinC;
         lfeScale = 1.0 - lfeLevel;
       } else if (USE_LFE) {
         specRe[3][f] = 0;
@@ -427,22 +792,74 @@ class FreeSurroundDSP {
         const map = cfg.map;
         const g = w00 * map[idx00] + w01 * map[idx01] + w10 * map[idx10] + w11 * map[idx11];
         const mag = ampTotal * g * lfeScale;
-        const ph = cfg.xsf < 0 ? phaseOf0 : cfg.xsf > 0 ? phaseOf2 : phaseOf1;
+        const xsf = cfg.xsf;
         const cIdx = cfg.ch;
-        specRe[cIdx][f] = mag * Math.cos(ph);
-        specIm[cIdx][f] = mag * Math.sin(ph);
+        if (xsf < 0) {
+          specRe[cIdx][f] = mag * cosL;
+          specIm[cIdx][f] = mag * sinL;
+        } else if (xsf > 0) {
+          specRe[cIdx][f] = mag * cosR;
+          specIm[cIdx][f] = mag * sinR;
+        } else {
+          specRe[cIdx][f] = mag * cosC;
+          specIm[cIdx][f] = mag * sinC;
+        }
+      }
+
+      // Keep bass and HF transients up front: move surround power to the same-side front
+      // speaker (same phase, so nothing cancels and nothing is lost)
+      if (cinemaActive) {
+        let pull = f <= bassHiBin ? bassW[f] : 0.0;
+        const bandIdx = binToHfBand[f];
+        if (bandIdx >= 0) {
+          const hfPull = TRANSIENT_FRONT * hfBandTrans[bandIdx] * hfW[f];
+          if (hfPull > pull) pull = hfPull;
+        }
+        pull *= cinemaWeight;
+        if (pull > 1.0) pull = 1.0;
+        if (pull > 0.0) {
+          let movedL = 0.0;
+          let movedR = 0.0;
+          const keep = Math.sqrt(1.0 - pull);
+          for (let i = 0; i < surrCount; i++) {
+            const ch = surrCh[i];
+            const re = specRe[ch][f];
+            const im = specIm[ch][f];
+            const pwr = re * re + im * im;
+            if (pwr > 0.0) {
+              if (surrIsLeft[i]) movedL += pull * pwr;
+              else movedR += pull * pwr;
+              specRe[ch][f] = re * keep;
+              specIm[ch][f] = im * keep;
+            }
+          }
+          if (movedL > 0.0) {
+            const r0 = specRe[0][f];
+            const i0 = specIm[0][f];
+            const magL = Math.sqrt(r0 * r0 + i0 * i0 + movedL);
+            specRe[0][f] = magL * cosL;
+            specIm[0][f] = magL * sinL;
+          }
+          if (movedR > 0.0) {
+            const r1 = specRe[1][f];
+            const i1 = specIm[1][f];
+            const magR = Math.sqrt(r1 * r1 + i1 * i1 + movedR);
+            specRe[1][f] = magR * cosR;
+            specIm[1][f] = magR * sinR;
+          }
+        }
       }
 
       // Blend part of Center (ch 2) cleanly into Front L/R (ch 0, 1) so dialogue & vocal highs stay crisp on main tweeters
-      if (CENTER_IMAGE < 0.999) {
+      if (centerImage < 0.999) {
         const reC = specRe[2][f];
         const imC = specIm[2][f];
-        specRe[2][f] = reC * CENTER_IMAGE;
-        specIm[2][f] = imC * CENTER_IMAGE;
-        specRe[0][f] += reC * CENTER_SPREAD;
-        specIm[0][f] += imC * CENTER_SPREAD;
-        specRe[1][f] += reC * CENTER_SPREAD;
-        specIm[1][f] += imC * CENTER_SPREAD;
+        specRe[2][f] = reC * centerImage;
+        specIm[2][f] = imC * centerImage;
+        specRe[0][f] += reC * centerSpread;
+        specIm[0][f] += imC * centerSpread;
+        specRe[1][f] += reC * centerSpread;
+        specIm[1][f] += imC * centerSpread;
       }
 
       // Constant-power compensation so interior decorrelated stereo highs don't dip 3-5 dB below original
@@ -521,6 +938,25 @@ class FreeSurroundDSP {
         olaB.fill(0, FFT_SIZE - HOP_SIZE);
       }
     }
+
+    // 4. Surround decorrelation, symmetric precedence delay and air shelf
+    if (mixStart === 1.0 && mixEnd === 1.0) {
+      for (let i = 0; i < this.postCount; i++) {
+        const p = this.post[i];
+        p.fx.process(this.readyOut[p.ch]);
+      }
+    } else if (mixStart > 0.0 || mixEnd > 0.0) {
+      const mixStep = (mixEnd - mixStart) / HOP_SIZE;
+      const tmp = this.postTmp;
+      for (let i = 0; i < this.postCount; i++) {
+        const p = this.post[i];
+        p.fx.processBlended(this.readyOut[p.ch], tmp, mixStart, mixStep);
+      }
+    }
+    this.cinemaMix = mixEnd;
+    if (this.cinemaTarget === 0.0 && mixEnd === 0.0 && mixStart > 0.0) {
+      this.resetCinemaState();
+    }
   }
 }
 
@@ -533,12 +969,14 @@ class FreeSurroundProcessor extends AudioWorkletProcessor {
     this.targetChannels = targetChannels;
     this.bypass = Boolean(opts.bypass);
     this.nativeMultichannel = null;
-    this.dsp = new FreeSurroundDSP(targetChannels, sr);
+    this.dsp = new FreeSurroundDSP(targetChannels, sr, opts.cinema !== false);
 
     this.port.onmessage = (e) => {
       const msg = e && e.data;
       if (!msg || typeof msg !== "object") return;
-      if (msg.type === "setBypass") {
+      if (msg.type === "setCinema") {
+        this.dsp.setCinema(Boolean(msg.value), this.bypass);
+      } else if (msg.type === "setBypass") {
         const nextBypass = Boolean(msg.value);
         if (this.bypass && !nextBypass) {
           this.dsp.reset();
