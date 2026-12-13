@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="300" viewBox="0 0 420 300" fill="none">
+  <rect x="0.5" y="0.5" width="419" height="299" rx="18" fill="#0a0a0c" stroke="#26262a" stroke-width="1"/>
+
+  <!-- Device Sync Modal Panel -->
+  <rect x="20" y="14" width="380" height="272" rx="16" fill="#121214" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+
+  <!-- Header -->
+  <g transform="translate(36 25.5) scale(0.666667)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
+    <path d="M21 3v5h-5"/>
+    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
+    <path d="M8 16H3v5"/>
+  </g>
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+    <text x="58" y="38" fill="#ffffff" font-size="14" font-weight="600">Device Sync</text>
+    <text x="36" y="53" fill="rgba(255,255,255,0.48)" font-size="10.5">History &amp; Saved across Phone · PC · Smart TV</text>
+  </g>
+
+  <!-- Close Button -->
+  <circle cx="375" cy="36" r="13" fill="rgba(255,255,255,0.07)" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+  <g transform="translate(368.5 29.5) scale(0.541667)" fill="none" stroke="#a1a1aa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M18 6 6 18"/>
+    <path d="m6 6 12 12"/>
+  </g>
+
+  <line x1="21" y1="62" x2="399" y2="62" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
+
+  <!-- Green Synced Status Banner -->
+  <rect x="36" y="72" width="348" height="30" rx="10" fill="rgba(22,163,74,0.14)" stroke="rgba(74,222,128,0.34)" stroke-width="1"/>
+  <circle cx="51" cy="87" r="3.5" fill="#4ade80"/>
+  <text x="62" y="91" fill="#bbf7d0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="500">Synced across your devices</text>
+  <text x="372" y="91" text-anchor="end" fill="rgba(187,247,208,0.68)" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" font-weight="500">No account</text>
+
+  <!-- Code Display Section -->
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+    <text x="36" y="120" fill="rgba(255,255,255,0.74)" font-size="11" font-weight="500">This device's code</text>
+    <text x="384" y="120" text-anchor="end" fill="rgba(255,255,255,0.44)" font-size="10.5">Expires in 4:32</text>
+  </g>
+  <rect x="36" y="128" width="348" height="46" rx="12" fill="#09090b" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+  <text x="210" y="159" text-anchor="middle" fill="#ffffff" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="24" font-weight="700" letter-spacing="10">4 8 2 9</text>
+
+  <!-- Divider -->
+  <line x1="36" y1="188" x2="384" y2="188" stroke="rgba(255,255,255,0.09)" stroke-width="1"/>
+
+  <!-- Pair Input Section -->
+  <text x="36" y="207" fill="rgba(255,255,255,0.74)" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="500">Enter code from another device</text>
+  <rect x="36" y="215" width="348" height="40" rx="12" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+  <text x="210" y="241" text-anchor="middle" fill="rgba(255,255,255,0.28)" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="18" font-weight="600" letter-spacing="10">0 0 0 0</text>
+  <text x="210" y="272" text-anchor="middle" fill="rgba(255,255,255,0.44)" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10">Submits automatically on the 4th digit · Merges History &amp; Saved</text>
+</svg>

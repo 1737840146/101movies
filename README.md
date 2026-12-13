@@ -2,29 +2,40 @@ English | [简体中文](README.zh.md)
 
 # 101Movies
 
-Minimalist movie, TV, and anime browser with an HLS player built in Vanilla TypeScript and CSS, zero UI frameworks. Works across phones, tablets, desktops, PWAs, and older Smart TV browsers.
+Minimalist movie, TV, and anime browser with an HLS player built in Vanilla TypeScript and CSS, zero UI frameworks. Works on phones, tablets, desktops, PWAs, and older Smart TV browsers.
 
 ![101Movies Preview](docs/preview.png)
 
-## Features
+## Player Features
 
-| | Feature | Details |
-| :---: | :--- | :--- |
-| <img src="docs/icons/preview.svg" width="36" height="36" alt="Video Seek Preview" /> | **Video Seek Preview**<br><sub>Desktop</sub> | YouTube style hover and scrub frame preview directly on the progress bar. |
-| <img src="docs/icons/surround.svg" width="36" height="36" alt="5.1 / 7.1 Surround Sound Upmixer" /> | **5.1 / 7.1 Surround Sound**<br><sub>Desktop · 6+ channel speakers</sub> | Native Web Audio `AudioWorklet` (`FreeSurround`) upmixing that works in native fullscreen without browser extensions, remembers your preference, and passes through native multichannel streams automatically. |
-| <img src="docs/icons/ai-upscale.svg" width="36" height="36" alt="AI Video Upscaler" /> | **AI Video Upscaler**<br><sub>Desktop · WebGPU / WebGL2</sub> | Real time 2× Anime4K upscaling with automatic anime and live action model selection. |
-| <img src="docs/icons/danmaku.svg" width="36" height="36" alt="Danmaku / Bullet Comments" /> | **Danmaku / Bullet Comments**<br><sub>Desktop · Chinese UI only</sub> | Lightweight 2D Canvas danmaku overlay rendered in the upper video area. |
-| <img src="docs/icons/episodes.svg" width="36" height="36" alt="Multi Season Integration" /> | **Multi Season Integration**<br><sub>Drama & Anime</sub> | Automatically merges multiple seasons into one unified page, with a quick Next Episode button, Auto Next, and exact resume progress. |
-| <img src="docs/icons/sync.svg" width="36" height="36" alt="Cross Device Sync" /> | **Cross Device Sync**<br><sub>History & Saved</sub> | Sync watch history (with timestamps) and saved lists across phone, desktop, and Smart TV using a temporary 4 digit code, no account required. |
-| <img src="docs/icons/servers.svg" width="36" height="36" alt="Multi Source Switching" /> | **Multi Source Switching**<br><sub>HLS Aggregation</sub> | Aggregates multiple HLS sources with smart startup failover, same server mid playback recovery, and manual Switch Match fallback. |
-| <img src="docs/icons/adfilter.svg" width="36" height="36" alt="HLS Spliced Ad Filter" /> | **HLS Spliced Ad Filter**<br><sub>Live Demo</sub> | Strips spliced video ads directly out of `.m3u8` streams (kept private so upstream sources do not patch around it; active on the live demo). |
+![101Movies Player Controls](docs/ui-player-controls.svg)
 
-## Highlights
+* **Video Seek Preview** *(Desktop)*: YouTube style hover and scrub frame preview directly above the progress bar.
+* **5.1 / 7.1 Surround Sound** *(Desktop, 6+ channel speakers)*: Native Web Audio `AudioWorklet` (`FreeSurround`) upmixing that works in native fullscreen without browser extensions, remembers your toggle state, and automatically passes through native multichannel streams.
+* **AI Video Upscaler** *(Desktop, WebGPU / WebGL2)*: Real time 2× Anime4K upscaling with automatic anime and live action model selection.
+* **Danmaku / Bullet Comments** *(Desktop, Chinese UI only)*: Lightweight 2D Canvas danmaku overlay rendered in the upper video area so subtitles stay unobstructed.
 
-* Pure `#000000` OLED dark interface with TMDB trending, yearly rankings, and search
-* No ad popups, no accounts, no user tracking
-* Bilingual English and 简体中文 interface
-* Vanilla TypeScript and CSS (zero UI frameworks) with keyboard and TV remote support (Samsung Tizen 4.0 / Chromium 56 compatible)
+## Seasons, Multi Source & Sync
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/ui-episodes.svg" width="100%" alt="Multi Season Integration and Multi Source Switching" />
+      <p><strong>Multi Season Integration &amp; Seamless Switching</strong><br/>Merges multi season dramas and anime into one unified page with a Next Episode control, Auto Next, and exact resume progress. Aggregates multiple HLS sources with startup failover, same server mid playback recovery, and manual Switch Match fallback.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/ui-sync.svg" width="100%" alt="No Account 4 Digit Device Sync" />
+      <p><strong>Cross Device Sync (No Account)</strong><br/>Sync watch history (with exact timestamps) and saved lists across phone, desktop, and Smart TV using a temporary 4 digit pairing code. Merges lists automatically on first pair with no sign up required.</p>
+    </td>
+  </tr>
+</table>
+
+## Core Highlights
+
+* **HLS Spliced Ad Filter**: Strips spliced `.m3u8` ads directly out of HLS streams (kept private so upstream sources do not patch around it; active on the live demo).
+* **No Ads, No Accounts, No Tracking**: Zero ad popups, zero sign ups, zero user tracking.
+* **Minimal OLED Dark UI**: Pure `#000000` layout with TMDB trending, yearly rankings, search, and bilingual English / 简体中文 support.
+* **Every Screen**: Vanilla TypeScript and CSS (zero UI frameworks) built for phones, tablets, desktops, PWAs, and older Smart TV browsers (Samsung Tizen 4.0 / Chromium 56 compatible).
 
 ![101Movies Social Preview](public/og-image.png)
 
@@ -46,7 +57,7 @@ VOD_SITES_JSON='[{"id":"example","name":"Server 1","api":"https://example.com/ap
 # VOD_PROXY_SECRET=your_random_secret
 
 # Optional: self hosted danmu_api base URL for desktop Chinese danmaku
-# DANMU_API_URL=https://your-danmu-instance.example.com/token
+# DANMU_API_URL=https://your-danmu.example.com/token
 ```
 
 ```bash
