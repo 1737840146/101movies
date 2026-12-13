@@ -2579,25 +2579,37 @@ svg {
 .player-now-playing {
   display: flex;
   align-items: center;
-  gap: 8px;
   height: 38px;
   padding: 4px 10px 4px 5px;
   border-radius: 12px;
-  background-color: rgba(23, 23, 23, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(23, 23, 23, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   max-width: 100%;
   min-width: 0;
   pointer-events: auto;
   cursor: pointer;
   outline: none;
   text-align: left;
-  transition: background-color 220ms ease, border-color 220ms ease;
+  transition: background-color 300ms ease, border-color 300ms ease;
+}
+
+.player-now-playing-inner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  transition: transform 700ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 
 @media (hover: hover) {
   .player-now-playing:hover {
-    background-color: rgba(38, 38, 38, 0.85);
+    background-color: rgba(38, 38, 38, 0.8);
     border-color: rgba(255, 255, 255, 0.3);
+  }
+
+  .player-now-playing:hover .player-now-playing-inner {
+    transform: scale(1.04);
   }
 
   .player-now-playing:hover .player-now-playing-chevron {
@@ -2606,12 +2618,16 @@ svg {
 }
 
 .player-now-playing.is-open {
-  background-color: rgba(38, 38, 38, 0.88);
-  border-color: rgba(255, 255, 255, 0.34);
+  background-color: rgba(38, 38, 38, 0.85);
+  border-color: rgba(255, 255, 255, 0.32);
 }
 
 .player-now-playing:focus-visible {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+.player-now-playing:focus-visible .player-now-playing-inner {
+  transform: scale(1.04);
 }
 
 .player-now-playing-chevron {
@@ -2673,10 +2689,10 @@ svg {
   margin-top: 10px;
   width: 360px;
   max-width: calc(100vw - 32px);
-  width: min(380px, calc(100vw - 32px));
+  width: min(360px, calc(100vw - 32px));
   max-height: 70vh;
   overflow-y: auto;
-  border-radius: 22px;
+  border-radius: 24px;
   background-color: rgba(18, 18, 18, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.16);
   padding: 14px;
@@ -2684,7 +2700,6 @@ svg {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
   color: #ffffff;
   text-align: left;
 }
@@ -2791,9 +2806,17 @@ svg {
 .now-playing-popover-rating {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  color: #facc15;
+  gap: 4px;
+  color: #ffffff;
   font-weight: 600;
+}
+
+.now-playing-popover-star {
+  width: 11px;
+  height: 11px;
+  color: #ffffff;
+  fill: #ffffff;
+  flex-shrink: 0;
 }
 
 .now-playing-popover-genres {
@@ -2814,17 +2837,6 @@ svg {
   overflow: hidden;
 }
 
-.now-playing-popover-overview {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: rgba(255, 255, 255, 0.74);
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
 @media (min-width: 640px) {
   .player-now-playing-wrap {
     max-width: calc(100vw - 180px);
@@ -2834,8 +2846,11 @@ svg {
   .player-now-playing {
     height: 42px;
     padding: 4px 12px 4px 5px;
-    gap: 10px;
     max-width: 100%;
+  }
+
+  .player-now-playing-inner {
+    gap: 10px;
   }
 
   .player-now-playing-cover {
@@ -2848,9 +2863,9 @@ svg {
   }
 
   .now-playing-popover {
-    width: 420px;
+    width: 396px;
     max-width: calc(100vw - 48px);
-    width: min(420px, calc(100vw - 48px));
+    width: min(396px, calc(100vw - 48px));
     padding: 16px;
   }
 
@@ -5582,6 +5597,7 @@ svg {
   .search-guide-badge-inner,
   .media-card-remove-icon,
   .back-btn-inner,
+  .player-now-playing-inner,
   .player-action-btn-inner,
   .server-pill-inner,
   .server-nav-icon,
@@ -5652,6 +5668,11 @@ svg {
   .guide-url-link:hover .guide-url-link-inner,
   .guide-url-link:focus-visible .guide-url-link-inner {
     transform: translate3d(0, 0, 0) scale(1.03);
+  }
+
+  .player-now-playing:hover .player-now-playing-inner,
+  .player-now-playing:focus-visible .player-now-playing-inner {
+    transform: translate3d(0, 0, 0) scale(1.04);
   }
 
   .watch-later-btn:hover .player-action-btn-inner,
@@ -5797,6 +5818,7 @@ html.no-focus-visible .search-clear-inner,
 html.no-focus-visible .search-copy-btn-inner,
 html.no-focus-visible .search-guide-badge-inner,
 html.no-focus-visible .media-card-remove-icon,
+html.no-focus-visible .player-now-playing-inner,
 html.no-focus-visible .player-action-btn-inner,
 html.no-focus-visible .server-pill-inner,
 html.no-focus-visible .server-nav-icon,
@@ -5882,6 +5904,10 @@ html.no-focus-visible .guide-url-link:focus .guide-url-ext-icon {
 
 html.no-focus-visible .guide-copy-btn:focus .guide-copy-btn-inner {
   transform: scale(1.06);
+}
+
+html.no-focus-visible .player-now-playing:focus .player-now-playing-inner {
+  transform: scale(1.04);
 }
 
 html.no-focus-visible .move-action-btn--primary:focus {
@@ -6231,7 +6257,7 @@ html.ios-standalone .modal-backdrop {
     margin-left: 12px;
   }
 
-  .player-now-playing > * + * {
+  .player-now-playing-inner > * + * {
     margin-left: 8px;
   }
 
@@ -6253,6 +6279,10 @@ html.ios-standalone .modal-backdrop {
 
   .now-playing-popover-meta > * + * {
     margin-left: 6px;
+  }
+
+  .now-playing-popover-rating > * + * {
+    margin-left: 4px;
   }
 
   .pctrl-left > :not([hidden]) ~ :not([hidden]),

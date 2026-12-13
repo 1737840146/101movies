@@ -499,7 +499,14 @@ export function mount(
   nowPlayingChevronEl.setAttribute("aria-hidden", "true");
   nowPlayingChevronEl.innerHTML = icons.chevronDown("", 14);
 
-  nowPlayingBtn.append(nowPlayingCoverEl, nowPlayingTitleEl, nowPlayingChevronEl);
+  const nowPlayingInnerEl = document.createElement("span");
+  nowPlayingInnerEl.className = "player-now-playing-inner";
+  nowPlayingInnerEl.append(
+    nowPlayingCoverEl,
+    nowPlayingTitleEl,
+    nowPlayingChevronEl
+  );
+  nowPlayingBtn.appendChild(nowPlayingInnerEl);
 
   const nowPlayingPopover = document.createElement("div");
   nowPlayingPopover.className = "now-playing-popover no-scrollbar";
@@ -690,9 +697,9 @@ export function mount(
     const metaParts: string[] = [];
     if (details.vote_average > 0) {
       metaParts.push(
-        `<span class="now-playing-popover-rating">&#9733; ${details.vote_average.toFixed(
-          1
-        )}</span>`
+        `<span class="now-playing-popover-rating">${icons.star(
+          "now-playing-popover-star"
+        )}<span>${details.vote_average.toFixed(1)}</span></span>`
       );
     }
     if (releaseYear) {
@@ -750,16 +757,6 @@ export function mount(
     const frag = document.createDocumentFragment();
     frag.appendChild(topRow);
 
-    const overviewText = zhMode
-      ? details.zh_overview || details.overview || ""
-      : details.overview || "";
-    if (overviewText) {
-      const overviewEl = document.createElement("p");
-      overviewEl.className = "now-playing-popover-overview";
-      overviewEl.textContent = overviewText;
-      frag.appendChild(overviewEl);
-    }
-
     nowPlayingPopover.replaceChildren(frag);
     nowPlayingBtn.classList.add("is-open");
     nowPlayingBtn.setAttribute("aria-expanded", "true");
@@ -776,6 +773,7 @@ export function mount(
     "click",
     (e) => {
       e.stopPropagation();
+      if (e.detail > 0) nowPlayingBtn.blur();
       if (isNowPlayingInfoOpen) {
         closeNowPlayingInfo();
         return;
