@@ -287,6 +287,7 @@ function createPreviewFragLoader(
   function PreviewFragLoader(this: any, config: any) {
     this._inner = new BaseLoader(config);
     this._aborted = false;
+    this._destroyed = false;
     this._earlyTruncated = false;
     this._fetchCtrl = null;
     this._localContext = null;
@@ -483,7 +484,7 @@ function createPreviewFragLoader(
             res
           );
         } catch (err: any) {
-          if (this._earlyTruncated) return;
+          if (this._earlyTruncated || this._destroyed) return;
           if (this._aborted || err?.name === "AbortError") {
             callbacks.onAbort?.(stats, context, null);
             return;
@@ -511,6 +512,7 @@ function createPreviewFragLoader(
   };
 
   PreviewFragLoader.prototype.abort = function (this: any) {
+    if (this._aborted) return;
     this._aborted = true;
     if (this._localStats) {
       this._localStats.aborted = true;
@@ -521,15 +523,34 @@ function createPreviewFragLoader(
       } catch {}
       this._fetchCtrl = null;
     }
-    if (this._inner && typeof this._inner.abort === "function") {
+    if (
+      !this._destroyed &&
+      this._inner &&
+      typeof this._inner.abort === "function"
+    ) {
       this._inner.abort();
     }
   };
 
   PreviewFragLoader.prototype.destroy = function (this: any) {
-    this.abort();
-    if (this._inner && typeof this._inner.destroy === "function") {
-      this._inner.destroy();
+    if (this._destroyed) return;
+    this._destroyed = true;
+    this._aborted = true;
+    if (this._localStats) {
+      this._localStats.aborted = true;
+    }
+    if (this._fetchCtrl) {
+      try {
+        this._fetchCtrl.abort();
+      } catch {}
+      this._fetchCtrl = null;
+    }
+    this._localContext = null;
+    this._localStats = null;
+    const inner = this._inner;
+    this._inner = null;
+    if (inner && typeof inner.destroy === "function") {
+      inner.destroy();
     }
   };
 
