@@ -52,6 +52,19 @@ function matchAndMount(pathname: string): boolean {
   return false;
 }
 
+function syncRobotsMeta(pathname: string) {
+  const robotsMeta = document.querySelector('meta[name="robots"]');
+  if (!robotsMeta) return;
+  const allowIndex =
+    pathname === "/" &&
+    !window.location.search &&
+    window.location.hostname === "101movies.cc";
+  robotsMeta.setAttribute(
+    "content",
+    allowIndex ? "index, nofollow" : "noindex, nofollow, noarchive"
+  );
+}
+
 function renderCurrentRoute() {
   if (!stageContainer) return;
 
@@ -78,10 +91,12 @@ function renderCurrentRoute() {
     currentHistoryIdx = window.history.state?.idx ?? currentHistoryIdx;
     window.history.replaceState({ idx: currentHistoryIdx }, "", "/");
     matchAndMount("/");
+    syncRobotsMeta("/");
     routeListener?.("/");
     return;
   }
 
+  syncRobotsMeta(pathname);
   routeListener?.(pathname);
 }
 

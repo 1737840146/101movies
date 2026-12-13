@@ -179,6 +179,7 @@ export const onRequest: PagesFunction = async (context) => {
       "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, Authorization, Range",
       "Access-Control-Max-Age": "86400",
+      "X-Robots-Tag": "noindex, nofollow, noarchive",
     });
     applyApiCorsHeaders(optHeaders, isOg, allowedCorsOrigin);
     return new Response(null, {
@@ -227,6 +228,7 @@ export const onRequest: PagesFunction = async (context) => {
         outHeaders.delete("X-Fresh-Ttl");
         outHeaders.delete("X-Client-Cache-Control");
         outHeaders.set("X-Cache-Status", isStale ? "STALE" : "HIT");
+        outHeaders.set("X-Robots-Tag", "noindex, nofollow, noarchive");
         applyApiCorsHeaders(outHeaders, isOg, allowedCorsOrigin);
 
         const now = Date.now();
@@ -285,6 +287,7 @@ export const onRequest: PagesFunction = async (context) => {
   if (!isCacheableApiGet) {
     const response = await context.next();
     const headers = new Headers(response.headers);
+    headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     applyApiCorsHeaders(headers, isOg, allowedCorsOrigin);
     return new Response(response.body, {
       status: response.status,
@@ -296,6 +299,7 @@ export const onRequest: PagesFunction = async (context) => {
   // Execute per-request without cross-request Promise sharing (workerd client aborts can strand shared Promises)
   const response = await context.next();
   const headers = new Headers(response.headers);
+  headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
   applyApiCorsHeaders(headers, isOg, allowedCorsOrigin);
 
   if (response.status === 200) {

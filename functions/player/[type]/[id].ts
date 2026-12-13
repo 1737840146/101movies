@@ -222,6 +222,11 @@ export const onRequestGet: PagesFunction = async (context) => {
         el.setAttribute("content", og.description);
       },
     })
+    .on('meta[name="robots"]', {
+      element(el) {
+        el.setAttribute("content", "noindex, nofollow, noarchive");
+      },
+    })
     .on('link[rel="canonical"]', {
       element(el) {
         el.setAttribute("href", canonicalUrl);

@@ -167,14 +167,29 @@
     <!-- Primary SEO Meta Tags -->
     <title>101Movies</title>
     <meta name="title" content="101Movies" />
-    <meta name="description" content="Discover and stream trending movies and popular TV shows in high definition. Fast, ad-free streaming with smart TV navigation, real-time TMDB integration, and watch history." />
-    <meta name="keywords" content="101movies, 101 movies, stream movies online, watch tv shows, trending movies, free streaming, tmdb, smart tv movies, hls player" />
+    <meta name="description" content="101Movies is a minimalist dark-mode movie web app and media player interface built for desktop, mobile, and Smart TV browsers." />
     <meta name="author" content="101Movies" />
-    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <meta name="robots" content="index, nofollow" />
+    <script>
+      (function () {
+        try {
+          if (
+            window.location.pathname !== "/" ||
+            window.location.search !== "" ||
+            window.location.hostname !== "101movies.cc"
+          ) {
+            var m = document.querySelector('meta[name="robots"]');
+            if (m) m.setAttribute("content", "noindex, nofollow, noarchive");
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="canonical" href="https://101movies.cc/" />
 
     <!-- Favicon & Touch Icons -->
+    <link rel="icon" href="/favicon.ico?v=3" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/android-chrome-192x192.png?v=3" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=3" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=3" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3" />
@@ -193,23 +208,29 @@
     <meta property="og:url" content="https://101movies.cc/" />
     <meta property="og:site_name" content="101Movies" />
     <meta property="og:title" content="101Movies" />
-    <meta property="og:description" content="Discover and stream trending movies and popular TV shows in high definition. Fast, ad-free streaming with smart TV navigation and real-time TMDB integration." />
+    <meta property="og:description" content="101Movies is a minimalist dark-mode movie web app and media player interface built for desktop, mobile, and Smart TV browsers." />
     <meta property="og:image" content="https://101movies.cc/og-image.png?v=5" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="101Movies - Cinematic Streaming Platform" />
+    <meta property="og:image:alt" content="101Movies - Minimalist Movie Web App" />
     <meta property="og:locale" content="en_US" />
 
     <!-- Twitter Cards -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://101movies.cc/" />
     <meta name="twitter:title" content="101Movies" />
-    <meta name="twitter:description" content="Discover and stream trending movies and popular TV shows in high definition. Fast, ad-free streaming with smart TV navigation." />
+    <meta name="twitter:description" content="101Movies is a minimalist dark-mode movie web app and media player interface built for desktop, mobile, and Smart TV browsers." />
     <meta name="twitter:image" content="https://101movies.cc/og-image.png?v=5" />
   </head>
   <body>
     <div id="ios-top-edge-shield" class="top-edge-shield" aria-hidden="true"></div>
     <div id="root"></div>
+    <noscript>
+      <main>
+        <h1>101Movies</h1>
+        <p>101Movies is a minimalist dark-mode movie web app and media player interface built for desktop, mobile, and Smart TV browsers.</p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
