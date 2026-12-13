@@ -13,7 +13,7 @@ const HIT_CACHE_CONTROL =
   "public, max-age=3600, s-maxage=604800, stale-while-revalidate=86400";
 const EMPTY_CACHE_CONTROL =
   "public, max-age=1800, s-maxage=86400, stale-while-revalidate=86400";
-const ERROR_CACHE_CONTROL = "public, max-age=300, s-maxage=600";
+const ERROR_CACHE_CONTROL = "public, max-age=30, s-maxage=60";
 const STALE_CACHE_CONTROL = "public, max-age=600, s-maxage=3600";
 
 function parsePositiveInt(raw: string | null): number | undefined {

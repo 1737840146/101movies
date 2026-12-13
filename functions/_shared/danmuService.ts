@@ -75,10 +75,10 @@ export function buildDanmuMatchFileNames(params: {
     }
     if (title && year) add(`${title} (${year}) ${epTag}`);
   } else {
-    if (title && year) add(`${title} (${year})`);
+    if (title && year && !title.includes(".")) add(`${title}.${year}`);
     if (title) add(title);
     if (enTitle && enTitle.toLowerCase() !== title.toLowerCase()) {
-      if (year) add(`${enTitle} (${year})`);
+      if (year && !enTitle.includes(".")) add(`${enTitle}.${year}`);
       add(enTitle);
     }
   }
@@ -572,7 +572,7 @@ export async function fetchDanmuForMedia(
     const remainingForMatch = deadline - Date.now();
     if (remainingForMatch < 1_800) return {};
 
-    const matchTimeout = Math.min(6_000, Math.max(2_000, remainingForMatch));
+    const matchTimeout = Math.min(7_500, Math.max(2_000, remainingForMatch));
     const matchRes = await fetch(`${baseUrl}/api/v2/match`, {
       method: "POST",
       headers: {
@@ -683,7 +683,7 @@ export async function fetchDanmuForMedia(
 
   let hadError = false;
   let heldFallback: any = null;
-  const deadline = Date.now() + 10_500;
+  const deadline = Date.now() + 13_000;
 
   for (let i = 0; i < candidates.length; i++) {
     const remainingForCandidate = deadline - Date.now();
