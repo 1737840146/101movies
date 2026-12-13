@@ -403,6 +403,7 @@ export function mount(
   let viewedSeasonIndex = 0;
   let isPlaying = false;
   let isEpisodePopoverOpen = false;
+  let renderedEpisodeChevronOpen = false;
   let episodeSortDesc = false;
   let shouldScrollActiveEp = false;
   let loadingSeasonNum: number | null = null;
@@ -501,12 +502,8 @@ export function mount(
 
   const nowPlayingInnerEl = document.createElement("span");
   nowPlayingInnerEl.className = "player-now-playing-inner";
-  nowPlayingInnerEl.append(
-    nowPlayingCoverEl,
-    nowPlayingTitleEl,
-    nowPlayingChevronEl
-  );
-  nowPlayingBtn.appendChild(nowPlayingInnerEl);
+  nowPlayingInnerEl.append(nowPlayingTitleEl, nowPlayingChevronEl);
+  nowPlayingBtn.append(nowPlayingCoverEl, nowPlayingInnerEl);
 
   const nowPlayingPopover = document.createElement("div");
   nowPlayingPopover.className = "now-playing-popover no-scrollbar";
@@ -2927,6 +2924,10 @@ export function mount(
   function renderActionsRight() {
     if (signal.aborted) return;
 
+    const prevChevronOpen = renderedEpisodeChevronOpen;
+    const nextChevronOpen = isEpisodePopoverOpen;
+    let pendingEpisodeChevronEl: SVGElement | null = null;
+
     const derived = getDerivedState();
     const resumeLabel = getResumeButtonLabel();
     const isAlreadyPlayingSavedSpot =
@@ -3010,9 +3011,16 @@ export function mount(
         const chevronEl = triggerBtn.querySelector("svg:last-of-type");
         if (chevronEl instanceof SVGElement) {
           chevronEl.style.transition = "transform 300ms ease";
-          chevronEl.style.transform = isEpisodePopoverOpen
-            ? "rotate(180deg)"
-            : "";
+          if (nextChevronOpen !== prevChevronOpen) {
+            chevronEl.style.transform = prevChevronOpen
+              ? "rotate(180deg)"
+              : "rotate(0deg)";
+            pendingEpisodeChevronEl = chevronEl;
+          } else {
+            chevronEl.style.transform = nextChevronOpen
+              ? "rotate(180deg)"
+              : "rotate(0deg)";
+          }
         }
 
         triggerBtn.addEventListener("click", () => {
@@ -3473,6 +3481,27 @@ export function mount(
     }
 
     actionsRightEl.replaceChildren(frag);
+    renderedEpisodeChevronOpen = Boolean(
+      sources.length > 0 &&
+        derived.episodeSourceServer &&
+        derived.episodes.length > 0 &&
+        nextChevronOpen
+    );
+    if (pendingEpisodeChevronEl) {
+      const targetChevron = pendingEpisodeChevronEl;
+      void targetChevron.getBoundingClientRect();
+      const applyTargetRotate = () => {
+        if (signal.aborted || !targetChevron.isConnected) return;
+        targetChevron.style.transform = nextChevronOpen
+          ? "rotate(180deg)"
+          : "rotate(0deg)";
+      };
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(applyTargetRotate);
+      } else {
+        applyTargetRotate();
+      }
+    }
   }
 
   function renderBottomBar() {
