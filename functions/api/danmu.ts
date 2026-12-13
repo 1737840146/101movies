@@ -93,15 +93,17 @@ export const onRequestGet: PagesFunction = async (context) => {
       danmuApiUrl,
     });
 
-    if (hadError && data.comments.length === 0) {
+    if (data.comments.length === 0) {
       if (cached && cached.commentCount > 0) {
         return jsonPayloadResponse(cached.payload, STALE_CACHE_CONTROL, "D1-STALE");
       }
-      return jsonPayloadResponse(
-        JSON.stringify({ comments: [] }),
-        ERROR_CACHE_CONTROL,
-        "ERR-FALLBACK"
-      );
+      if (hadError) {
+        return jsonPayloadResponse(
+          JSON.stringify({ comments: [] }),
+          ERROR_CACHE_CONTROL,
+          "ERR-FALLBACK"
+        );
+      }
     }
 
     const payload = JSON.stringify(data);

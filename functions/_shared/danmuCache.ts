@@ -5,6 +5,8 @@ export const DANMU_EMPTY_TTL_MS = 24 * 60 * 60 * 1000;
 export const DANMU_SPARSE_TTL_MS = 24 * 60 * 60 * 1000;
 export const DANMU_SPARSE_THRESHOLD = 50;
 export const MAX_DANMU_CACHE_BYTES = 512_000;
+const DANMU_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+let lastDanmuCleanupAt = 0;
 
 export interface DanmuCacheReadResult {
   payload: string;
@@ -110,7 +112,11 @@ export async function writeDanmuCache(
   commentCount: number,
   ttlMs: number
 ): Promise<void> {
-  if (!cacheKey || !payload || payload.length > MAX_DANMU_CACHE_BYTES) {
+  if (
+    !cacheKey ||
+    !payload ||
+    new TextEncoder().encode(payload).byteLength > MAX_DANMU_CACHE_BYTES
+  ) {
     return;
   }
   const db = getCacheDb(env, false);
@@ -126,6 +132,20 @@ export async function writeDanmuCache(
       )
       .bind(cacheKey, payload, safeCount, now + ttlMs, now)
       .run();
+
+    if (now - lastDanmuCleanupAt >= DANMU_CLEANUP_INTERVAL_MS) {
+      lastDanmuCleanupAt = now;
+      try {
+        await db
+          .prepare(
+            "DELETE FROM danmu_cache WHERE cache_key IN (SELECT cache_key FROM danmu_cache WHERE expires_at <= ? LIMIT 200)"
+          )
+          .bind(now)
+          .run();
+      } catch {
+        // Non-fatal cleanup error
+      }
+    }
   } catch {
     // Non-fatal cache write error
   }

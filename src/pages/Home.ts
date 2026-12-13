@@ -324,6 +324,9 @@ export function mount(container: HTMLElement): ViewCleanup {
       : "";
 
     if (loading) {
+      if (grid.parentElement !== stage) {
+        stage.replaceChildren(grid);
+      }
       renderSkeletonCards(grid, itemsPerPage);
       return;
     }
@@ -331,12 +334,15 @@ export function mount(container: HTMLElement): ViewCleanup {
     if (activeItems.length === 0) {
       const emptyWrap = document.createElement("div");
       emptyWrap.className = "empty-state";
-      emptyWrap.style.gridColumn = "1 / -1";
       emptyWrap.innerHTML = hasError
         ? `<p class="empty-state-title">${t("home.errorTitle")}</p><p class="empty-state-desc">${t("home.errorDesc")}</p>`
         : `<p class="empty-state-title">${t("home.emptyTitle")}</p><p class="empty-state-desc">${t("home.emptyDesc")}</p>`;
-      grid.replaceChildren(emptyWrap);
+      stage.replaceChildren(emptyWrap);
       return;
+    }
+
+    if (grid.parentElement !== stage) {
+      stage.replaceChildren(grid);
     }
 
     gridRenderAbort = new AbortController();

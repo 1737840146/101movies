@@ -110,13 +110,17 @@ function loadWeights(path: string): Promise<unknown> {
   const existing = weightPromises.get(path);
   if (existing) return existing;
 
-  const promise = fetch(path).then((res) => {
-    if (!res.ok) {
+  const promise = fetch(path)
+    .then((res) => {
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} fetching ${path}`);
+      }
+      return res.json();
+    })
+    .catch((err) => {
       weightPromises.delete(path);
-      throw new Error(`HTTP ${res.status} fetching ${path}`);
-    }
-    return res.json();
-  });
+      throw err;
+    });
 
   weightPromises.set(path, promise);
   return promise;
@@ -405,7 +409,9 @@ export function createVideoUpscaler(
             gpu.lost
               ?.then(() => {
                 if (!destroyed && seq === sessionSeq && nextBackend === "webgpu") {
+                  enabled = false;
                   teardownSession();
+                  options.onDisable?.();
                 }
               })
               .catch(() => {});
@@ -487,6 +493,9 @@ export function createVideoUpscaler(
       if (!video.paused && !video.ended) {
         scheduleNextFrame(seq);
       }
+      if (style !== activeStyle) {
+        applyStyleWeights(style);
+      }
     } catch {
       if (seq === sessionSeq && !destroyed) {
         enabled = false;
@@ -542,6 +551,44 @@ export function createVideoUpscaler(
   }, { signal });
   video.addEventListener("ended", cancelScheduledFrame, { signal });
 
+  const applyStyleWeights = (targetStyle: UpscaleStyle) => {
+    if (!enabled || !engine) return;
+    const seq = sessionSeq;
+    const activeBackend = backend;
+    const useWebGL = activeBackend === "webgl";
+    const weightsUrl = useWebGL
+      ? `/upscaler/weights/cnn-2x-l-${targetStyle}.json`
+      : `/upscaler/weights/cnn-2x-m-${targetStyle}.json`;
+
+    loadWeights(weightsUrl)
+      .then(async (weights) => {
+        if (inFlightRender) {
+          await inFlightRender.catch(() => {});
+        }
+        if (
+          destroyed ||
+          !enabled ||
+          seq !== sessionSeq ||
+          !engine ||
+          backend !== activeBackend ||
+          style !== targetStyle
+        ) {
+          return;
+        }
+        if (useWebGL) {
+          engine.switchNetwork("anime4k/cnn-2x-l", weights);
+        } else {
+          (
+            engine as {
+              switchNetwork(network: "anime4k/cnn-2x-m", weights: unknown): void;
+            }
+          ).switchNetwork("anime4k/cnn-2x-m", weights);
+        }
+        renderSingleFrame(seq);
+      })
+      .catch(() => {});
+  };
+
   if (enabled) {
     evaluatePlaybackState();
   }
@@ -561,41 +608,7 @@ export function createVideoUpscaler(
       const nextStyle: UpscaleStyle = isAnim ? "an" : "rl";
       if (style === nextStyle) return;
       style = nextStyle;
-      if (!enabled || !engine) return;
-
-      const seq = sessionSeq;
-      const activeBackend = backend;
-      const useWebGL = activeBackend === "webgl";
-      const weightsUrl = useWebGL
-        ? `/upscaler/weights/cnn-2x-l-${style}.json`
-        : `/upscaler/weights/cnn-2x-m-${style}.json`;
-
-      loadWeights(weightsUrl)
-        .then(async (weights) => {
-          if (inFlightRender) {
-            await inFlightRender.catch(() => {});
-          }
-          if (
-            destroyed ||
-            !enabled ||
-            seq !== sessionSeq ||
-            !engine ||
-            backend !== activeBackend
-          ) {
-            return;
-          }
-          if (useWebGL) {
-            engine.switchNetwork("anime4k/cnn-2x-l", weights);
-          } else {
-            (
-              engine as {
-                switchNetwork(network: "anime4k/cnn-2x-m", weights: unknown): void;
-              }
-            ).switchNetwork("anime4k/cnn-2x-m", weights);
-          }
-          renderSingleFrame(seq);
-        })
-        .catch(() => {});
+      applyStyleWeights(nextStyle);
     },
     isActive: () => isOverlayVisible,
     destroy() {

@@ -63,6 +63,35 @@ export function mount(container: HTMLElement): ViewCleanup {
       ? (new URLSearchParams(window.location.search).get("q") || "").trim()
       : "";
 
+  const SEARCH_PAGE_KEY = "search_page";
+  const SEARCH_PAGE_QUERY_KEY = "search_page_query";
+
+  function readSavedSearchPage(q: string): number {
+    const trimmed = q.trim();
+    if (!trimmed) return 0;
+    try {
+      const savedQ = sessionStorage.getItem(SEARCH_PAGE_QUERY_KEY) || "";
+      if (savedQ !== trimmed) return 0;
+      const n = parseInt(sessionStorage.getItem(SEARCH_PAGE_KEY) || "0", 10);
+      return Number.isFinite(n) && n >= 0 ? n : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  function saveSearchPage(q: string, p: number) {
+    const trimmed = q.trim();
+    try {
+      if (!trimmed || p <= 0) {
+        sessionStorage.removeItem(SEARCH_PAGE_KEY);
+        sessionStorage.removeItem(SEARCH_PAGE_QUERY_KEY);
+      } else {
+        sessionStorage.setItem(SEARCH_PAGE_QUERY_KEY, trimmed);
+        sessionStorage.setItem(SEARCH_PAGE_KEY, String(p));
+      }
+    } catch {}
+  }
+
   let query = urlQuery || cachedSearchQuery;
   let results: MediaItem[] = urlQuery
     ? urlQuery === cachedSearchQuery && cachedSearchResults.length > 0
@@ -71,7 +100,7 @@ export function mount(container: HTMLElement): ViewCleanup {
     : cachedSearchResults;
   let loading = false;
   let hasError = false;
-  let page = 0;
+  let page = readSavedSearchPage(query);
   let isComposing = false;
 
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -190,6 +219,7 @@ export function mount(container: HTMLElement): ViewCleanup {
       loading = false;
       hasError = false;
       page = 0;
+      saveSearchPage("", 0);
       input.value = "";
       syncSearchUrl("");
       syncClearButton();
@@ -202,6 +232,7 @@ export function mount(container: HTMLElement): ViewCleanup {
   const goPrev = () => {
     if (!loading && page > 0) {
       page -= 1;
+      saveSearchPage(cachedSearchQuery || query, page);
       renderStage();
     }
   };
@@ -211,6 +242,7 @@ export function mount(container: HTMLElement): ViewCleanup {
     const totalPages = Math.ceil(results.length / itemsPerPage);
     if (!loading && page < totalPages - 1) {
       page += 1;
+      saveSearchPage(cachedSearchQuery || query, page);
       renderStage();
     }
   };
@@ -305,12 +337,14 @@ export function mount(container: HTMLElement): ViewCleanup {
       results = cachedSearchResults;
       loading = false;
       hasError = false;
+      page = readSavedSearchPage(trimmed);
       syncSearchUrl(trimmed);
       renderStage();
       return;
     }
 
     page = 0;
+    saveSearchPage(trimmed, 0);
     hasError = false;
 
     const isShortNonCjk =
@@ -382,6 +416,7 @@ export function mount(container: HTMLElement): ViewCleanup {
 
     if (page >= totalPages && totalPages > 0) {
       page = Math.max(0, totalPages - 1);
+      saveSearchPage(cachedSearchQuery || query, page);
     }
 
     prevBtn.disabled = loading || page <= 0;
@@ -630,9 +665,13 @@ export function mount(container: HTMLElement): ViewCleanup {
           ) {
             renderStage();
           }
+        } else {
+          pulseFetchStarted = false;
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        pulseFetchStarted = false;
+      });
   }
 
   if (

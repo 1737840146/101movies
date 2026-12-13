@@ -379,6 +379,7 @@ async function startServer() {
     const seasonNumber =
       Number.isFinite(parsedSeason) && parsedSeason > 0 ? parsedSeason : undefined;
     const rawMode = String(req.query.raw || "") === "1";
+    const bypassCache = req.query._r !== undefined;
     const disabledStr = req.query.disabled ? String(req.query.disabled) : "";
     const disabledSiteIds = disabledStr
       ? disabledStr
@@ -396,6 +397,7 @@ async function startServer() {
         tmdbApiKey: TMDB_API_KEY,
         seasonNumber,
         rawMode,
+        bypassCache,
       });
       const authorized = await authorizeVodResolveResponse(
         resolved,

@@ -126,41 +126,99 @@ export function createSurroundUpmixer(
   const isAvailable = (): boolean =>
     !destroyed && targetChannels >= 6 && isMseActive();
 
+  const updateDryChannelRouting = () => {
+    if (!dryGain) return;
+    try {
+      if (targetChannels >= 6 && !nativeMultichannel) {
+        // Explicit 2ch speaker routing lets mono (1ch) sources play centered on FL+FR
+        // instead of Left-only when the destination is configured as discrete 6/8ch.
+        dryGain.channelCount = 2;
+        dryGain.channelCountMode = "explicit";
+        dryGain.channelInterpretation = "speakers";
+      } else {
+        dryGain.channelCount = 2;
+        dryGain.channelCountMode = "max";
+        dryGain.channelInterpretation = nativeMultichannel
+          ? "discrete"
+          : "speakers";
+      }
+    } catch {}
+  };
+
   const updateDryDelay = () => {
     if (!ctx || !dryDelay) return;
-    const delaySec = nativeMultichannel ? 0 : DRY_DELAY_SAMPLES / (ctx.sampleRate || 48000);
+    // Only adjust delay while dryGain is muted (or when delay is already 0) to avoid Doppler pitch-bend chirps
+    const dryIsSilent = !dryGain || dryGain.gain.value <= 0.01;
+    if (!dryIsSilent) return;
+    const delaySec =
+      activeEnabled && !nativeMultichannel
+        ? DRY_DELAY_SAMPLES / (ctx.sampleRate || 48000)
+        : 0;
     try {
-      dryDelay.delayTime.setTargetAtTime(delaySec, ctx.currentTime, 0.015);
+      dryDelay.delayTime.cancelScheduledValues(ctx.currentTime);
+      dryDelay.delayTime.setValueAtTime(delaySec, ctx.currentTime);
     } catch {
       dryDelay.delayTime.value = delaySec;
     }
   };
 
   const applyCrossfade = (enableWet: boolean) => {
-    if (!ctx || !dryGain || !wetGain || !workletNode) return;
+    if (!ctx || !dryGain) return;
+    if (enableWet && (!wetGain || !workletNode)) return;
     clearBypassTimer();
     const now = ctx.currentTime;
     try {
       dryGain.gain.cancelScheduledValues(now);
-      wetGain.gain.cancelScheduledValues(now);
       dryGain.gain.setValueAtTime(dryGain.gain.value, now);
-      wetGain.gain.setValueAtTime(wetGain.gain.value, now);
+      if (wetGain) {
+        wetGain.gain.cancelScheduledValues(now);
+        wetGain.gain.setValueAtTime(wetGain.gain.value, now);
+      }
 
-      if (enableWet) {
+      if (enableWet && wetGain && workletNode) {
+        if (dryDelay && dryGain.gain.value <= 0.01 && !nativeMultichannel) {
+          const targetDelay = DRY_DELAY_SAMPLES / (ctx.sampleRate || 48000);
+          dryDelay.delayTime.cancelScheduledValues(now);
+          dryDelay.delayTime.setValueAtTime(targetDelay, now);
+        }
         workletNode.port.postMessage({ type: "setBypass", value: false });
         dryGain.gain.linearRampToValueAtTime(0, now + CROSSFADE_SEC);
         wetGain.gain.linearRampToValueAtTime(1, now + CROSSFADE_SEC);
-      } else {
-        wetGain.gain.linearRampToValueAtTime(0, now + CROSSFADE_SEC);
-        dryGain.gain.linearRampToValueAtTime(1, now + CROSSFADE_SEC);
-        bypassTimer = setTimeout(() => {
-          bypassTimer = null;
-          if (!destroyed && !activeEnabled && workletNode) {
-            try {
-              workletNode.port.postMessage({ type: "setBypass", value: true });
-            } catch {}
+        if (dryDelay) {
+          const targetDelay = nativeMultichannel
+            ? 0
+            : DRY_DELAY_SAMPLES / (ctx.sampleRate || 48000);
+          dryDelay.delayTime.cancelScheduledValues(now);
+          if (dryGain.gain.value <= 0.01) {
+            dryDelay.delayTime.setValueAtTime(targetDelay, now);
+          } else {
+            dryDelay.delayTime.setValueAtTime(targetDelay, now + CROSSFADE_SEC);
           }
-        }, Math.round(CROSSFADE_SEC * 1000) + 25);
+        }
+      } else {
+        // Snap dryDelay back to 0 while dryGain is silent (or immediately if wet branch was already torn down)
+        if (dryDelay && dryGain.gain.value <= 0.01) {
+          dryDelay.delayTime.cancelScheduledValues(now);
+          dryDelay.delayTime.setValueAtTime(0, now);
+        } else if (dryDelay && !wetGain) {
+          dryDelay.delayTime.cancelScheduledValues(now);
+          dryDelay.delayTime.setValueAtTime(0, now);
+        }
+        const fadeDur = wetGain ? CROSSFADE_SEC : 0.02;
+        if (wetGain) {
+          wetGain.gain.linearRampToValueAtTime(0, now + fadeDur);
+        }
+        dryGain.gain.linearRampToValueAtTime(1, now + fadeDur);
+        if (workletNode) {
+          bypassTimer = setTimeout(() => {
+            bypassTimer = null;
+            if (!destroyed && !activeEnabled && workletNode) {
+              try {
+                workletNode.port.postMessage({ type: "setBypass", value: true });
+              } catch {}
+            }
+          }, Math.round(fadeDur * 1000) + 25);
+        }
       }
     } catch {}
   };
@@ -209,6 +267,7 @@ export function createSurroundUpmixer(
         const nextNative = Boolean(msg.active);
         if (nextNative !== nativeMultichannel) {
           nativeMultichannel = nextNative;
+          updateDryChannelRouting();
           updateDryDelay();
         }
       }
@@ -234,18 +293,15 @@ export function createSurroundUpmixer(
       try {
         if (!ctx) {
           const audioCtx = new AudioContext();
-          const outCh = configureDiscreteDestination(audioCtx, targetChannels);
+          configureDiscreteDestination(audioCtx, targetChannels);
           const source = audioCtx.createMediaElementSource(video);
 
           const delay = audioCtx.createDelay(0.25);
           delay.channelCountMode = "max";
           delay.channelInterpretation = "discrete";
-          delay.delayTime.value =
-            DRY_DELAY_SAMPLES / (audioCtx.sampleRate || 48000);
+          delay.delayTime.value = 0;
 
           const dry = audioCtx.createGain();
-          dry.channelCountMode = "max";
-          dry.channelInterpretation = "discrete";
           dry.gain.value = 1;
 
           source.connect(delay);
@@ -256,17 +312,24 @@ export function createSurroundUpmixer(
           sourceNode = source;
           dryDelay = delay;
           dryGain = dry;
+          updateDryChannelRouting();
 
           await audioCtx.audioWorklet.addModule(WORKLET_URL);
           if (destroyed) {
             return false;
           }
           workletLoaded = true;
-          if (outCh >= 6) {
-            attachWorkletBranch(outCh);
+          const currentOutCh = configureDiscreteDestination(
+            audioCtx,
+            targetChannels
+          );
+          updateDryChannelRouting();
+          if (currentOutCh >= 6) {
+            attachWorkletBranch(currentOutCh);
           }
         } else if (workletLoaded && targetChannels >= 6 && builtWorkletChannels !== targetChannels) {
           const outCh = configureDiscreteDestination(ctx, targetChannels);
+          updateDryChannelRouting();
           if (outCh >= 6) {
             attachWorkletBranch(outCh);
           }
@@ -276,6 +339,26 @@ export function createSurroundUpmixer(
         return Boolean(ctx && workletNode && wetGain && dryGain);
       } catch (err) {
         console.warn("[SurroundUpmixer] Failed to initialize AudioWorklet graph:", err);
+        if (ctx) {
+          configureDiscreteDestination(ctx, 0);
+          updateDryChannelRouting();
+          if (dryDelay) {
+            try {
+              dryDelay.delayTime.cancelScheduledValues(ctx.currentTime);
+              dryDelay.delayTime.setValueAtTime(0, ctx.currentTime);
+            } catch {
+              dryDelay.delayTime.value = 0;
+            }
+          }
+          if (dryGain) {
+            try {
+              dryGain.gain.cancelScheduledValues(ctx.currentTime);
+              dryGain.gain.setValueAtTime(1, ctx.currentTime);
+            } catch {
+              dryGain.gain.value = 1;
+            }
+          }
+        }
         return false;
       } finally {
         graphPromise = null;
@@ -316,7 +399,7 @@ export function createSurroundUpmixer(
       return;
     }
 
-    if (activeEnabled || wetGain) {
+    if (activeEnabled || wetGain || (dryGain && dryGain.gain.value < 0.99)) {
       activeEnabled = false;
       applyCrossfade(false);
     }
@@ -361,6 +444,7 @@ export function createSurroundUpmixer(
           } else {
             teardownWorkletBranch();
           }
+          updateDryChannelRouting();
         }
         syncActivation();
       },

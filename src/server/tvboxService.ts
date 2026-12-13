@@ -605,12 +605,21 @@ export function parseSeasonInfo(rawTitle: string): {
   }
 
   const enSubtitledSeasonMatch = clean.match(
-    /^(.+?)\s*(?:Season\s*0*(\d+)|S0*(\d+))(?:\s*[:：\-—·]\s*(.+)|\s+(.+))?$/i
+    /^(.+?)(?:(\s+)|([\u4e00-\u9fff]))(?:Season\s*0*(\d+)|S0*(\d+))(?:\s*[:：\-—·]\s*(.+)|\s+(.+))?$/i
   );
   if (enSubtitledSeasonMatch) {
-    const base = stripLanguageAndStatusTags(enSubtitledSeasonMatch[1]);
-    const num = parseInt(enSubtitledSeasonMatch[2] || enSubtitledSeasonMatch[3], 10);
-    const sub = (enSubtitledSeasonMatch[4] || enSubtitledSeasonMatch[5] || "").trim();
+    const rawBase =
+      enSubtitledSeasonMatch[1] + (enSubtitledSeasonMatch[3] || "");
+    const base = stripLanguageAndStatusTags(rawBase);
+    const num = parseInt(
+      enSubtitledSeasonMatch[4] || enSubtitledSeasonMatch[5],
+      10
+    );
+    const sub = (
+      enSubtitledSeasonMatch[6] ||
+      enSubtitledSeasonMatch[7] ||
+      ""
+    ).trim();
     if (base.length >= 1 && !Number.isNaN(num) && num > 0 && num <= 50) {
       return {
         baseTitle: base,
@@ -2293,6 +2302,7 @@ function isExcludedVodItem(
   const vodSub = String(item?.vod_sub || "").trim();
   const vodRemarks = String(item?.vod_remarks || "").trim();
   const simpName = toSimplifiedChinese(vodName);
+  const simpRemarks = toSimplifiedChinese(vodRemarks);
   const simpType = toSimplifiedChinese(String(item?.type_name || "")).trim();
   const isTvAnimeFinaleSpecial =
     mediaType === "tv" &&
@@ -2317,13 +2327,13 @@ function isExcludedVodItem(
       vodSub,
       targetTitles
     ) ||
-    vodName.includes("解说") ||
-    vodName.includes("预告") ||
-    vodName.includes("短剧") ||
-    vodRemarks.includes("预告") ||
-    vodRemarks.includes("花絮") ||
-    vodRemarks.includes("先导") ||
-    vodRemarks.includes("电影解说")
+    simpName.includes("解说") ||
+    simpName.includes("预告") ||
+    simpName.includes("短剧") ||
+    simpRemarks.includes("预告") ||
+    simpRemarks.includes("花絮") ||
+    simpRemarks.includes("先导") ||
+    simpRemarks.includes("电影解说")
   );
 }
 
@@ -4371,6 +4381,7 @@ export async function resolveStreamsForMedia(params: {
   tmdbApiKey?: string;
   seasonNumber?: number;
   rawMode?: boolean;
+  bypassCache?: boolean;
   catalogHooks?: CatalogResolveHooks;
   waitUntil?: (promise: Promise<unknown>) => void;
 }): Promise<VodResolveResponse> {
@@ -4382,6 +4393,7 @@ export async function resolveStreamsForMedia(params: {
     tmdbApiKey,
     seasonNumber,
     rawMode = false,
+    bypassCache = false,
     catalogHooks,
     waitUntil,
   } = params;
@@ -4393,9 +4405,11 @@ export async function resolveStreamsForMedia(params: {
       ? Math.floor(seasonNumber)
       : undefined;
   const cacheKey = `${type}:${tmdbId}:s${normalizedSeasonNum || 0}:r${rawMode ? 1 : 0}:${customKeyword || ""}:${disabledSiteIds.join(",")}`;
-  const cachedResolved = resolvedStreamsCache.get(cacheKey);
-  if (cachedResolved && cachedResolved.expiresAt > Date.now()) {
-    return cachedResolved.data;
+  if (!bypassCache) {
+    const cachedResolved = resolvedStreamsCache.get(cacheKey);
+    if (cachedResolved && cachedResolved.expiresAt > Date.now()) {
+      return cachedResolved.data;
+    }
   }
 
   const meta = await getTmdbCandidateMetadata(type, tmdbId, tmdbApiKey);
@@ -4629,35 +4643,42 @@ export async function resolveStreamsForMedia(params: {
   };
 
   let catalogWasActive = false;
-  if (!trimmedCustomKeyword && catalogHooks && (await catalogHooks.isReady())) {
-    catalogWasActive = true;
-    const hasMultipleSeasons =
-      type === "tv" &&
-      (meta.seasons?.filter((s) => s.seasonNumber > 0).length || 0) > 1;
-    const idsBySite = await catalogHooks.queryIds({
-      preparedTargets,
-      mediaType: type,
-      isAnimation: meta.isAnimation,
-      hasMultipleSeasons,
-      tmdbSeasons: meta.seasons,
-      targetYear: releaseYear,
-      originCountries: meta.originCountries,
-      originalLanguage: meta.originalLanguage,
-      enabledSiteIds: activeSites.map((s) => s.id),
-    });
-    const catalogSites = activeSites.filter(
-      (s) => (idsBySite.get(s.id)?.length || 0) > 0
-    );
-    if (catalogSites.length > 0) {
-      vodSubrequestsUsed += catalogSites.length;
-      const idBatches = await catalogHooks.fetchBatchesByIds(
-        catalogSites,
-        idsBySite,
-        4000
-      );
-      for (const b of idBatches) {
-        mergeSiteBatch(b);
+  if (!trimmedCustomKeyword && catalogHooks) {
+    try {
+      if (await catalogHooks.isReady()) {
+        catalogWasActive = true;
+        const hasMultipleSeasons =
+          type === "tv" &&
+          (meta.seasons?.filter((s) => s.seasonNumber > 0).length || 0) > 1;
+        const idsBySite = await catalogHooks.queryIds({
+          preparedTargets,
+          mediaType: type,
+          isAnimation: meta.isAnimation,
+          hasMultipleSeasons,
+          tmdbSeasons: meta.seasons,
+          targetYear: releaseYear,
+          originCountries: meta.originCountries,
+          originalLanguage: meta.originalLanguage,
+          enabledSiteIds: activeSites.map((s) => s.id),
+        });
+        const catalogSites = activeSites.filter(
+          (s) => (idsBySite.get(s.id)?.length || 0) > 0
+        );
+        if (catalogSites.length > 0) {
+          vodSubrequestsUsed += catalogSites.length;
+          const idBatches = await catalogHooks.fetchBatchesByIds(
+            catalogSites,
+            idsBySite,
+            4000
+          );
+          for (const b of idBatches) {
+            mergeSiteBatch(b);
+          }
+        }
       }
+    } catch (err) {
+      catalogWasActive = false;
+      console.warn("[vodCatalog] resolve lookup failed, falling back to live search:", err);
     }
   }
 

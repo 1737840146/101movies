@@ -918,6 +918,7 @@ export function createHlsPlayer(
       } else if (
         !triedBackupManifest &&
         !isBackupApiActive() &&
+        !isHttpOnHttps &&
         !isMp4 &&
         !alreadyProxied &&
         video.canPlayType("application/vnd.apple.mpegurl") &&
@@ -1145,6 +1146,10 @@ export function createHlsPlayer(
         }
       });
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      if (isHttpOnHttps && !alreadyProxied) {
+        options.onError?.({ established: playbackEstablished });
+        return;
+      }
       surround?.onPlaybackSourceChanged();
       const backupManifestUrl = useBackupManifest
         ? getBackupVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
@@ -1295,6 +1300,9 @@ export function createHlsPlayer(
       ) {
         return;
       }
+      const isFullscreenActive = Boolean(
+        document.fullscreenElement || (document as any).webkitFullscreenElement
+      );
       const isInteractiveControl =
         tag === "button" ||
         tag === "a" ||
@@ -1306,12 +1314,17 @@ export function createHlsPlayer(
       const inPlayerControls = Boolean(
         activeEl?.closest(".pctrl-menu, .pctrl-bar")
       );
+      const onSeekVolOrMenu = Boolean(
+        activeEl?.closest(".pctrl-progress, .pctrl-vol-slider, .pctrl-menu")
+      );
       if (
-        (!(document.fullscreenElement || (document as any).webkitFullscreenElement) &&
+        (!isFullscreenActive &&
           isInteractiveControl &&
           (e.code === "Space" || e.code === "ArrowLeft" || e.code === "ArrowRight")) ||
         (inPlayerControls &&
-          (e.code === "Space" || e.code === "ArrowLeft" || e.code === "ArrowRight"))
+          (e.code === "Space" ||
+            ((!isFullscreenActive || onSeekVolOrMenu) &&
+              (e.code === "ArrowLeft" || e.code === "ArrowRight"))))
       ) {
         return;
       }
@@ -1358,7 +1371,14 @@ export function createHlsPlayer(
         controls?.syncState();
       } else if (e.code === "KeyM") {
         e.preventDefault();
-        video.muted = !video.muted;
+        if (video.muted || video.volume === 0) {
+          video.muted = false;
+          if (video.volume === 0) {
+            video.volume = 1;
+          }
+        } else {
+          video.muted = true;
+        }
         controls?.syncState();
         controls?.showControls(true);
       } else if (e.code === "KeyD" && options.onToggleDanmaku) {

@@ -765,6 +765,7 @@ export interface PushSyncOptions {
   historyMode?: "merge" | "replace";
   savedMode?: "merge" | "replace";
   keepalive?: boolean;
+  markPendingBeforeFlight?: boolean;
 }
 
 export async function pushSyncState(opts: PushSyncOptions): Promise<boolean> {
@@ -778,6 +779,10 @@ export async function pushSyncState(opts: PushSyncOptions): Promise<boolean> {
   }
 
   const hadPendingOffline = hasPendingSyncPush();
+  if (opts.markPendingBeforeFlight) {
+    // Persist pending marker synchronously before pagehide keepalive flight; cleared on success
+    setPendingSyncPush(true);
+  }
   const effectiveHistory =
     opts.history !== undefined
       ? opts.history
@@ -845,7 +850,7 @@ export async function pushSyncState(opts: PushSyncOptions): Promise<boolean> {
     setLocalUpdatedAt(data.updatedAt);
     lastPullAt = Date.now();
     clearSyncPaused();
-    if (hadPendingOffline || opts.keepalive) {
+    if (hadPendingOffline || opts.keepalive || opts.markPendingBeforeFlight) {
       setPendingSyncPush(false);
       if (hadPendingOffline) {
         notifySyncUpdated();
@@ -910,15 +915,12 @@ export function flushHistoryProgressSync(keepalive = false): void {
   }
   progressDirty = false;
   lastProgressPushAt = Date.now();
-  if (keepalive) {
-    // Persist pending marker synchronously before pagehide keepalive flight; cleared on success
-    setPendingSyncPush(true);
-  }
   const history = readJsonArray(WATCH_HISTORY_KEY);
   void pushSyncState({
     history,
     historyMode: "merge",
     keepalive,
+    markPendingBeforeFlight: keepalive,
   });
 }
 

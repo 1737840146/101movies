@@ -1012,8 +1012,57 @@ export function mount(
     return entries;
   }
 
+  function escapeCssAttr(val: string): string {
+    return typeof CSS !== "undefined" && typeof CSS.escape === "function"
+      ? CSS.escape(val)
+      : val.replace(/["\\]/g, "\\$&");
+  }
+
+  function findBestServerForSeason(targetSeasonNum: number): number {
+    const activeIdx = activeServerIndex ?? -1;
+    if (
+      activeIdx >= 0 &&
+      (sources[activeIdx]?.seasons || []).some(
+        (s) => s.seasonNumber === targetSeasonNum
+      )
+    ) {
+      return activeIdx;
+    }
+    let bestIdx = -1;
+    let bestSeasonCount = -1;
+    for (let i = 0; i < sources.length; i++) {
+      const seasons = sources[i]?.seasons || [];
+      if (seasons.some((s) => s.seasonNumber === targetSeasonNum)) {
+        if (seasons.length > bestSeasonCount) {
+          bestSeasonCount = seasons.length;
+          bestIdx = i;
+        }
+      }
+    }
+    return bestIdx;
+  }
+
   function loadMissingSeason(targetSeasonNum: number) {
     if (signal.aborted || loadingSeasonNum === targetSeasonNum) return;
+
+    const alreadyLoadedSrvIdx = findBestServerForSeason(targetSeasonNum);
+    if (alreadyLoadedSrvIdx >= 0) {
+      viewedServerIndex =
+        activeServerIndex !== null && alreadyLoadedSrvIdx === activeServerIndex
+          ? null
+          : alreadyLoadedSrvIdx;
+      const matchedSeasons = sources[alreadyLoadedSrvIdx].seasons || [];
+      const matchedIdx = matchedSeasons.findIndex(
+        (s) => s.seasonNumber === targetSeasonNum
+      );
+      if (matchedIdx >= 0) {
+        viewedSeasonIndex = matchedIdx;
+        selectedUnloadedSeasonNum = null;
+        renderActionsRight();
+        return;
+      }
+    }
+
     const reqSeq = ++loadSeasonSeq;
     selectedUnloadedSeasonNum = targetSeasonNum;
     loadingSeasonNum = targetSeasonNum;
@@ -1102,11 +1151,12 @@ export function mount(
           (s) => s.seasonNumber === targetSeasonNum
         );
         if (loadedIdx < 0) {
-          const fallbackSrvIdx = sources.findIndex((src) =>
-            (src.seasons || []).some((s) => s.seasonNumber === targetSeasonNum)
-          );
+          const fallbackSrvIdx = findBestServerForSeason(targetSeasonNum);
           if (fallbackSrvIdx >= 0) {
-            viewedServerIndex = fallbackSrvIdx;
+            viewedServerIndex =
+              activeServerIndex !== null && fallbackSrvIdx === activeServerIndex
+                ? null
+                : fallbackSrvIdx;
             serverSeasons = sources[fallbackSrvIdx].seasons || [];
             loadedIdx = serverSeasons.findIndex(
               (s) => s.seasonNumber === targetSeasonNum
@@ -1497,7 +1547,8 @@ export function mount(
     seasonIdx: number,
     episodeIdx: number,
     seekTime = 0,
-    preserveFailover = false
+    preserveFailover = false,
+    preserveManualPick?: WatchProgress["manualPick"]
   ) {
     const targetServer = sources[serverIdx];
     if (!targetServer) return;
@@ -1545,7 +1596,7 @@ export function mount(
             (manualQuery || lastSearchQuery || "").trim() ||
             targetServer.vodName,
         }
-      : undefined;
+      : preserveManualPick;
 
     persistWatchHistory(
       details,
@@ -1567,16 +1618,28 @@ export function mount(
 
   function handleResumeClick() {
     if (!savedProgress || sources.length === 0) return;
-    manualRestoreCanceled = true;
 
     let targetServerIdx = 0;
+    let foundManualIdx = -1;
     if (savedProgress.sourceId) {
       const foundIdx = sources.findIndex(
         (s) => s.sourceId === savedProgress!.sourceId
       );
       if (foundIdx >= 0) {
         targetServerIdx = foundIdx;
+        foundManualIdx = foundIdx;
       }
+    }
+
+    const pendingManualRestore = Boolean(
+      savedProgress.manualPick && foundManualIdx < 0
+    );
+    if (pendingManualRestore) {
+      if (!manualRestoreAttempted && !manualOverrideSource) {
+        restoreManualPickFromProgress();
+      }
+    } else {
+      manualRestoreCanceled = true;
     }
 
     const targetServer = sources[targetServerIdx];
@@ -1611,7 +1674,9 @@ export function mount(
       targetServerIdx,
       targetSeasonIdx,
       targetEpIdx,
-      seekTo
+      seekTo,
+      false,
+      pendingManualRestore ? savedProgress.manualPick : undefined
     );
   }
 
@@ -2827,7 +2892,6 @@ export function mount(
       `;
       btn.addEventListener("click", () => {
         syncPopoverViewToActive();
-        const seekTime = isPlaying ? currentVideoTime : 0;
         const derived = getDerivedState();
         const currentSeasonNum = derived.currentSeasonGroup?.seasonNumber;
         const currentEpLabel = derived.activeEpisodeObj?.name;
@@ -2836,16 +2900,26 @@ export function mount(
           currentSeasonNum,
           activeSeasonIndex
         );
-        const nextSeasonEps =
+        const resolvedSeasonObj =
           src.seasons && src.seasons.length > 0
             ? src.seasons[nextSeasonIdx < src.seasons.length ? nextSeasonIdx : 0]
-                ?.episodes || []
-            : src.episodes || [];
-        const nextEpIdx = resolveEpisodeIndexByLabelOrIndex(
-          nextSeasonEps,
-          currentEpLabel,
-          activeEpisodeIndex
-        );
+            : null;
+        const seasonMismatch =
+          currentSeasonNum !== undefined &&
+          (resolvedSeasonObj
+            ? resolvedSeasonObj.seasonNumber !== currentSeasonNum
+            : currentSeasonNum > 1);
+        const nextSeasonEps = resolvedSeasonObj
+          ? resolvedSeasonObj.episodes || []
+          : src.episodes || [];
+        const nextEpIdx = seasonMismatch
+          ? 0
+          : resolveEpisodeIndexByLabelOrIndex(
+              nextSeasonEps,
+              currentEpLabel,
+              activeEpisodeIndex
+            );
+        const seekTime = isPlaying && !seasonMismatch ? currentVideoTime : 0;
         startPlaybackWithProgress(
           absoluteIndex,
           nextSeasonIdx,
@@ -2898,7 +2972,7 @@ export function mount(
 
     if (prevFocusSourceId) {
       const target = serverBarEl.querySelector<HTMLElement>(
-        `[data-source-id="${CSS.escape(prevFocusSourceId)}"]`
+        `[data-source-id="${escapeCssAttr(prevFocusSourceId)}"]`
       );
       target?.focus({ preventScroll: true });
     } else if (prevFocusNav) {

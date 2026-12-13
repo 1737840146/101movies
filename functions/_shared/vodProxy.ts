@@ -367,6 +367,7 @@ function rewriteM3u8Lines(
       if (
         firstCh !== 47 && // '/'
         firstCh !== 46 && // '.'
+        firstCh !== 63 && // '?'
         rawUri.indexOf("://") === -1 &&
         rawUri.indexOf("..") === -1 &&
         rawUri.indexOf("\\") === -1 &&

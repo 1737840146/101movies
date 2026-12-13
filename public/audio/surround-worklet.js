@@ -178,8 +178,8 @@ class FreeSurroundDSP {
     this.activeChannels = LAYOUT_CONFIGS[this.targetChannels];
     this.fft = new Radix2FFT(FFT_SIZE);
 
-    this.lowCutoffBin = (LFE_LOW_HZ / this.sampleRate) * 0.5 * HALF_SIZE;
-    this.highCutoffBin = (LFE_HIGH_HZ / this.sampleRate) * 0.5 * HALF_SIZE;
+    this.lowCutoffBin = (LFE_LOW_HZ / this.sampleRate) * FFT_SIZE;
+    this.highCutoffBin = (LFE_HIGH_HZ / this.sampleRate) * FFT_SIZE;
 
     // Analysis / synthesis windows (sqrt-Hann with 0.5 synthesis factor -> exact 0 dB COLA at 4x overlap)
     this.wAna = new Float64Array(FFT_SIZE);

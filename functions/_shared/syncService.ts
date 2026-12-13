@@ -814,8 +814,8 @@ export async function handleGetSyncState(
   sinceRaw?: string | null
 ): Promise<SyncHandlerResult> {
   const groupId = String(groupIdRaw || "").trim();
-  if (!groupId) {
-    return { status: 400, body: { ok: false, error: "Missing groupId" } };
+  if (!groupId || !GROUP_ID_RE.test(groupId)) {
+    return { status: 400, body: { ok: false, error: "Invalid or missing groupId" } };
   }
 
   const sinceRawNum = sinceRaw ? Number(sinceRaw) : 0;

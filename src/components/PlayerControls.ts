@@ -326,6 +326,8 @@ export function createPlayerControls(
     pointerOverBar = false;
     lastMouseX = -1;
     lastMouseY = -1;
+    progressTooltip.hidden = true;
+    options.onSeekPreviewCancel?.();
   };
 
   const getDuration = (): number => {

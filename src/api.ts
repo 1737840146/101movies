@@ -372,6 +372,47 @@ function resetTransientPrimaryFailures(): void {
   consecutiveTransientPrimaryFailures = 0;
 }
 
+// Race fetch() against an abort listener so legacy Chromium (e.g. Chrome 56 / Tizen 4.0)
+// whose native fetch ignores polyfilled AbortSignal still rejects on timeout/cancel.
+function fetchWithAbortRace(
+  url: string,
+  init: RequestInit | undefined,
+  signal: AbortSignal
+): Promise<Response> {
+  if (signal.aborted) {
+    return Promise.reject(new DOMException("Aborted", "AbortError"));
+  }
+  const fetchPromise = fetch(url, {
+    ...(init || {}),
+    signal,
+  });
+  return new Promise<Response>((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      // Suppress unhandled rejection if native fetch later rejects after abort won the race
+      fetchPromise.catch(() => {});
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    fetchPromise.then(
+      (res) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        resolve(res);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
 async function fetchWithTimeout(
   url: string,
   init: RequestInit | undefined,
@@ -398,10 +439,7 @@ async function fetchWithTimeout(
   }, timeoutMs);
 
   try {
-    return await fetch(url, {
-      ...(init || {}),
-      signal: controller.signal,
-    });
+    return await fetchWithAbortRace(url, init, controller.signal);
   } catch (err: any) {
     if (abortedByCaller || externalSignal?.aborted) {
       throw err?.name === "AbortError"
@@ -500,7 +538,7 @@ async function fetchPrimaryWithTimeout(
 
   try {
     const earlyRes = await consumeEarlyFetch(path, controller.signal);
-    return earlyRes || (await fetch(path, { signal: controller.signal }));
+    return earlyRes || (await fetchWithAbortRace(path, undefined, controller.signal));
   } catch (err: any) {
     if (abortedByCaller || externalSignal?.aborted) {
       throw err?.name === "AbortError"

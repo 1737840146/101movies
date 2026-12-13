@@ -327,7 +327,7 @@ function matchesSeriesBaseTitle(coreTitle: string, queryTitle: string): boolean 
     }
   }
   const rest = coreTitle.slice(cutIdx);
-  return /^(?:$|[\s:：·・\-—～~!\?！？()（）「」『』【】第前中后完ⅡⅢⅣⅤ0-9]|Part\b|Season\b|Final\b)/i.test(
+  return /^(?:$|[\s:：·・\-—～~!\?！？()（）「」『』【】第前中后完最ⅡⅢⅣⅤ0-9]|Part\b|Season\b|Final\b)/i.test(
     rest
   );
 }

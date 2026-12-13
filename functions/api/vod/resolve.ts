@@ -25,6 +25,7 @@ export const onRequestGet: PagesFunction = async (context) => {
   const seasonNumber =
     Number.isFinite(parsedSeason) && parsedSeason > 0 ? parsedSeason : undefined;
   const rawMode = url.searchParams.get("raw") === "1";
+  const bypassCache = url.searchParams.has("_r");
   const disabledStr = url.searchParams.get("disabled") || "";
   const disabledSiteIds = disabledStr
     ? disabledStr
@@ -45,6 +46,7 @@ export const onRequestGet: PagesFunction = async (context) => {
       tmdbApiKey: apiKey,
       seasonNumber,
       rawMode,
+      bypassCache,
       catalogDb: (context.env as any)?.CATALOG_DB,
       waitUntil: (promise) => context.waitUntil(promise),
     });

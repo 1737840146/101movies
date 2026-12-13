@@ -1229,7 +1229,6 @@ export function createSeekPreview(
         return;
       }
       if (shouldRetryFull) {
-        pendingKey = key;
         loadFragment(frag, key, true, false);
         return;
       }
