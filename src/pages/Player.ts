@@ -475,9 +475,17 @@ export function mount(
   const isDanmakuEffectivelyOn = () =>
     isDanmakuAllowedNow() && danmakuPrefEnabled;
 
-  const nowPlayingEl = document.createElement("div");
-  nowPlayingEl.className = "player-now-playing";
-  nowPlayingEl.hidden = true;
+  const nowPlayingWrap = document.createElement("div");
+  nowPlayingWrap.className = "player-now-playing-wrap";
+  nowPlayingWrap.hidden = true;
+
+  const nowPlayingBtn = document.createElement("button");
+  nowPlayingBtn.type = "button";
+  nowPlayingBtn.className = "player-now-playing";
+  nowPlayingBtn.tabIndex = 0;
+  nowPlayingBtn.setAttribute("aria-haspopup", "dialog");
+  nowPlayingBtn.setAttribute("aria-expanded", "false");
+  nowPlayingBtn.setAttribute("aria-label", t("player.infoOpenAria"));
 
   const nowPlayingCoverEl = document.createElement("div");
   nowPlayingCoverEl.className = "player-now-playing-cover";
@@ -485,13 +493,398 @@ export function mount(
 
   const nowPlayingTitleEl = document.createElement("div");
   nowPlayingTitleEl.className = "player-now-playing-title";
-  nowPlayingEl.append(nowPlayingCoverEl, nowPlayingTitleEl);
-  backBtnWrap.appendChild(nowPlayingEl);
+
+  const nowPlayingChevronEl = document.createElement("span");
+  nowPlayingChevronEl.className = "player-now-playing-chevron";
+  nowPlayingChevronEl.setAttribute("aria-hidden", "true");
+  nowPlayingChevronEl.innerHTML = icons.chevronDown("", 14);
+
+  nowPlayingBtn.append(nowPlayingCoverEl, nowPlayingTitleEl, nowPlayingChevronEl);
+
+  const nowPlayingPopover = document.createElement("div");
+  nowPlayingPopover.className = "now-playing-popover no-scrollbar";
+  nowPlayingPopover.setAttribute("role", "dialog");
+  nowPlayingPopover.setAttribute("aria-modal", "false");
+  nowPlayingPopover.hidden = true;
+
+  nowPlayingWrap.append(nowPlayingBtn, nowPlayingPopover);
+  backBtnWrap.appendChild(nowPlayingWrap);
 
   let renderedNowPlayingCover = "__init__";
+  let nowPlayingCoverGen = 0;
+  let isNowPlayingInfoOpen = false;
+  let nowPlayingPosterRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearNowPlayingPosterRetry() {
+    if (nowPlayingPosterRetryTimer !== null) {
+      clearTimeout(nowPlayingPosterRetryTimer);
+      nowPlayingPosterRetryTimer = null;
+    }
+  }
+
+  function closeNowPlayingInfo() {
+    clearNowPlayingPosterRetry();
+    if (!isNowPlayingInfoOpen && nowPlayingPopover.hidden) return;
+    isNowPlayingInfoOpen = false;
+    nowPlayingPopover.hidden = true;
+    nowPlayingPopover.replaceChildren();
+    nowPlayingBtn.classList.remove("is-open");
+    nowPlayingBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function renderNowPlayingPopover() {
+    clearNowPlayingPosterRetry();
+    if (!isNowPlayingInfoOpen || !details || signal.aborted) {
+      closeNowPlayingInfo();
+      return;
+    }
+
+    const zhMode = isZh();
+    const rawTitle = details.title || details.name || "";
+    const englishTitle = details.en_title || rawTitle;
+    const fallbackVodZhTitle = cleanDisplayZhTitle(sources[0]?.vodName);
+    const chineseTitle = details.zh_title || fallbackVodZhTitle;
+    const isChineseDefault = Boolean(
+      (zhMode || details.is_chinese_origin) && chineseTitle
+    );
+    const primaryTitle =
+      (isChineseDefault ? chineseTitle! : englishTitle || rawTitle) ||
+      t("common.untitled");
+    const secondaryTitle = isChineseDefault
+      ? englishTitle && englishTitle !== primaryTitle
+        ? englishTitle
+        : undefined
+      : chineseTitle && chineseTitle !== primaryTitle
+      ? chineseTitle
+      : undefined;
+
+    nowPlayingPopover.setAttribute("aria-label", primaryTitle);
+
+    const topRow = document.createElement("div");
+    topRow.className = "now-playing-popover-top";
+
+    const posterBox = document.createElement("div");
+    posterBox.className = "now-playing-popover-poster";
+
+    const renderPopoverPosterFallback = () => {
+      const fb = document.createElement("div");
+      fb.className = "media-card-fallback now-playing-popover-fallback";
+      fb.innerHTML = `${
+        type === "tv"
+          ? icons.tv("media-card-fallback-icon")
+          : icons.film("media-card-fallback-icon")
+      }<span class="media-card-fallback-title">${escapeHtml(primaryTitle)}</span>`;
+      posterBox.replaceChildren(fb);
+    };
+
+    const posterPath = details.poster_path;
+    const backdropPath = details.backdrop_path;
+    if (posterPath || backdropPath) {
+      const img = document.createElement("img");
+      img.alt = primaryTitle;
+      img.referrerPolicy = "no-referrer";
+      img.decoding = "async";
+
+      if (posterPath) {
+        let errorStage = 0;
+        img.sizes = "110px";
+        img.srcset = `https://image.tmdb.org/t/p/w342${posterPath} 342w, https://image.tmdb.org/t/p/w500${posterPath} 500w`;
+        img.src = `https://image.tmdb.org/t/p/w342${posterPath}`;
+        img.addEventListener(
+          "error",
+          () => {
+            if (signal.aborted || !img.isConnected) return;
+            if (errorStage === 0) {
+              errorStage = 1;
+              clearNowPlayingPosterRetry();
+              nowPlayingPosterRetryTimer = setTimeout(() => {
+                nowPlayingPosterRetryTimer = null;
+                if (signal.aborted || !img.isConnected) return;
+                img.removeAttribute("srcset");
+                img.removeAttribute("sizes");
+                img.src = `https://image.tmdb.org/t/p/w342${posterPath}`;
+              }, 400);
+              return;
+            }
+            if (errorStage === 1 && backdropPath) {
+              errorStage = 2;
+              img.removeAttribute("srcset");
+              img.removeAttribute("sizes");
+              img.src = `https://image.tmdb.org/t/p/w500${backdropPath}`;
+              return;
+            }
+            clearNowPlayingPosterRetry();
+            img.remove();
+            renderPopoverPosterFallback();
+          },
+          { signal }
+        );
+      } else if (backdropPath) {
+        img.src = `https://image.tmdb.org/t/p/w500${backdropPath}`;
+        img.addEventListener(
+          "error",
+          () => {
+            if (signal.aborted || !img.isConnected) return;
+            img.remove();
+            renderPopoverPosterFallback();
+          },
+          { signal }
+        );
+      }
+      posterBox.appendChild(img);
+    } else {
+      renderPopoverPosterFallback();
+    }
+
+    const infoCol = document.createElement("div");
+    infoCol.className = "now-playing-popover-info";
+
+    const headerRow = document.createElement("div");
+    headerRow.className = "now-playing-popover-header";
+
+    const titleEl = document.createElement("h3");
+    titleEl.className = "now-playing-popover-title";
+    titleEl.textContent = primaryTitle;
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "episodes-popover-close now-playing-popover-close";
+    closeBtn.tabIndex = 0;
+    closeBtn.setAttribute("aria-label", t("player.infoCloseAria"));
+    closeBtn.innerHTML = `<span class="popover-icon-inner">${icons.x(
+      "",
+      14,
+      2
+    )}</span>`;
+    closeBtn.addEventListener(
+      "click",
+      (e) => {
+        e.stopPropagation();
+        closeNowPlayingInfo();
+        if (e.detail === 0) {
+          nowPlayingBtn.focus({ preventScroll: true });
+        }
+      },
+      { signal }
+    );
+    headerRow.append(titleEl, closeBtn);
+    infoCol.appendChild(headerRow);
+
+    if (secondaryTitle) {
+      const subEl = document.createElement("p");
+      subEl.className = "now-playing-popover-subtitle";
+      subEl.textContent = secondaryTitle;
+      infoCol.appendChild(subEl);
+    }
+
+    const releaseYear = (
+      details.release_date || details.first_air_date
+    )?.substring(0, 4);
+    const countryCode = resolveCountryCode(details);
+    const validTmdbSeasons = tmdbSeasonsMeta.filter(
+      (s) => s.seasonNumber > 0
+    ).length;
+    const seasonCount =
+      type === "tv" ? validTmdbSeasons || details.number_of_seasons || 0 : 0;
+
+    const metaParts: string[] = [];
+    if (details.vote_average > 0) {
+      metaParts.push(
+        `<span class="now-playing-popover-rating">&#9733; ${details.vote_average.toFixed(
+          1
+        )}</span>`
+      );
+    }
+    if (releaseYear) {
+      metaParts.push(`<span>${escapeHtml(releaseYear)}</span>`);
+    }
+    if (countryCode) {
+      metaParts.push(`<span>${escapeHtml(countryCode)}</span>`);
+    }
+    if (type === "movie" && details.runtime) {
+      metaParts.push(
+        `<span>${escapeHtml(
+          t("player.minutes", { mins: details.runtime })
+        )}</span>`
+      );
+    } else if (seasonCount > 0) {
+      metaParts.push(
+        `<span>${escapeHtml(
+          seasonCount === 1
+            ? t("player.seasonCountSingle")
+            : t("player.seasonsCount", { count: seasonCount })
+        )}</span>`
+      );
+    }
+
+    if (metaParts.length > 0) {
+      const metaEl = document.createElement("div");
+      metaEl.className = "now-playing-popover-meta tabular-nums";
+      metaEl.innerHTML = metaParts.join(
+        `<span class="player-meta-dot">&middot;</span>`
+      );
+      infoCol.appendChild(metaEl);
+    }
+
+    const genreNames = details.genres
+      ?.slice(0, 3)
+      .map((g) => getLocalizedGenreName(g))
+      .join(" · ");
+    if (genreNames) {
+      const genresEl = document.createElement("p");
+      genresEl.className = "now-playing-popover-genres";
+      genresEl.textContent = genreNames;
+      infoCol.appendChild(genresEl);
+    }
+
+    const castList = (details.cast || []).slice(0, 4);
+    if (castList.length > 0) {
+      const castEl = document.createElement("p");
+      castEl.className = "now-playing-popover-cast";
+      castEl.textContent = castList.join(", ");
+      infoCol.appendChild(castEl);
+    }
+
+    topRow.append(posterBox, infoCol);
+
+    const frag = document.createDocumentFragment();
+    frag.appendChild(topRow);
+
+    const overviewText = zhMode
+      ? details.zh_overview || details.overview || ""
+      : details.overview || "";
+    if (overviewText) {
+      const overviewEl = document.createElement("p");
+      overviewEl.className = "now-playing-popover-overview";
+      overviewEl.textContent = overviewText;
+      frag.appendChild(overviewEl);
+    }
+
+    const actionsRow = document.createElement("div");
+    actionsRow.className = "now-playing-popover-actions";
+
+    const watchLaterBtn = document.createElement("button");
+    watchLaterBtn.type = "button";
+    watchLaterBtn.className = "watch-later-btn";
+    watchLaterBtn.tabIndex = 0;
+    const renderWatchLaterBtn = (saved: boolean) => {
+      watchLaterBtn.classList.toggle("is-saved", saved);
+      watchLaterBtn.setAttribute("aria-pressed", String(saved));
+      watchLaterBtn.innerHTML = `<span class="player-action-btn-inner">${icons.bookmark(
+        "",
+        14,
+        saved
+      )}<span>${escapeHtml(saved ? t("player.saved") : t("player.save"))}</span></span>`;
+    };
+    renderWatchLaterBtn(isInWatchLater(type, details.id));
+    watchLaterBtn.addEventListener(
+      "click",
+      () => {
+        if (!details) return;
+        const saved = toggleWatchLater({
+          id: details.id,
+          media_type: type,
+          title: details.title,
+          name: details.name,
+          poster_path: details.poster_path,
+          backdrop_path: details.backdrop_path,
+          vote_average: details.vote_average,
+          release_date: details.release_date,
+          first_air_date: details.first_air_date,
+          overview: details.overview,
+          en_title: details.en_title,
+          zh_title: details.zh_title,
+          is_chinese_origin: details.is_chinese_origin,
+        });
+        renderWatchLaterBtn(saved);
+      },
+      { signal }
+    );
+    actionsRow.appendChild(watchLaterBtn);
+
+    const imdbId = details.imdb_id || details.external_ids?.imdb_id || "";
+    const imdbHref = buildImdbHref(imdbId, englishTitle || primaryTitle);
+    const imdbLink = document.createElement("a");
+    imdbLink.className = "imdb-btn";
+    imdbLink.target = "_blank";
+    imdbLink.rel = "noopener noreferrer";
+    imdbLink.setAttribute("aria-label", t("player.imdbAria"));
+    imdbLink.tabIndex = 0;
+    imdbLink.href = imdbHref;
+    imdbLink.innerHTML = `<span class="player-action-btn-inner"><span>IMDb</span>${icons.externalLink(
+      "player-action-ext-icon",
+      12
+    )}</span>`;
+    actionsRow.appendChild(imdbLink);
+
+    if (zhMode) {
+      const preferredDoubanSource =
+        (activeServerIndex !== null ? sources[activeServerIndex] : undefined) ||
+        sources.find((s) => Boolean(s.doubanId));
+      const doubanId =
+        preferredDoubanSource?.doubanId ||
+        sources.find((s) => Boolean(s.doubanId))?.doubanId;
+      const doubanFallback =
+        chineseTitle || details.zh_title || primaryTitle || englishTitle;
+      const doubanHref = buildDoubanHref(doubanId, doubanFallback);
+
+      const doubanLink = document.createElement("a");
+      doubanLink.className = "douban-btn";
+      doubanLink.target = "_blank";
+      doubanLink.rel = "noopener noreferrer";
+      doubanLink.setAttribute("aria-label", t("player.doubanAria"));
+      doubanLink.tabIndex = 0;
+      doubanLink.href = doubanHref;
+      doubanLink.innerHTML = `<span class="player-action-btn-inner"><span>${escapeHtml(
+        t("player.douban")
+      )}</span>${icons.externalLink("player-action-ext-icon", 12)}</span>`;
+      doubanLink.addEventListener(
+        "click",
+        () => {
+          if (!doubanId) copyTextSilently(doubanFallback);
+        },
+        { signal }
+      );
+      actionsRow.appendChild(doubanLink);
+    }
+
+    frag.appendChild(actionsRow);
+    nowPlayingPopover.replaceChildren(frag);
+    nowPlayingBtn.classList.add("is-open");
+    nowPlayingBtn.setAttribute("aria-expanded", "true");
+    nowPlayingPopover.hidden = false;
+  }
+
+  nowPlayingBtn.addEventListener("mousedown", (e) => e.stopPropagation(), {
+    signal,
+  });
+  nowPlayingPopover.addEventListener("mousedown", (e) => e.stopPropagation(), {
+    signal,
+  });
+  nowPlayingBtn.addEventListener(
+    "click",
+    (e) => {
+      e.stopPropagation();
+      if (isNowPlayingInfoOpen) {
+        closeNowPlayingInfo();
+        return;
+      }
+      if (isEpisodePopoverOpen || isManualPickerOpen) {
+        isEpisodePopoverOpen = false;
+        isManualPickerOpen = false;
+        syncPopoverViewToActive();
+        renderActionsRight();
+      }
+      isNowPlayingInfoOpen = true;
+      renderNowPlayingPopover();
+    },
+    { signal }
+  );
+
   function syncNowPlayingBadge(isPlayerMounted: boolean) {
     if (!isPlayerMounted || !details || (!details.title && !details.name)) {
-      nowPlayingEl.hidden = true;
+      closeNowPlayingInfo();
+      nowPlayingWrap.hidden = true;
       return;
     }
     const zhMode = isZh();
@@ -503,26 +896,56 @@ export function mount(
       : details.is_chinese_origin && zh
       ? zh
       : en || zh || raw;
-    const imgPath = details.poster_path || details.backdrop_path;
-    const coverKey = imgPath
-      ? `https://image.tmdb.org/t/p/w185${imgPath}`
+    const primaryPath = details.poster_path || details.backdrop_path;
+    const coverKey = primaryPath
+      ? `${primaryPath}|${details.backdrop_path || ""}|${type}`
       : `fallback:${type}`;
     if (renderedNowPlayingCover !== coverKey) {
       renderedNowPlayingCover = coverKey;
-      if (imgPath) {
+      nowPlayingCoverGen += 1;
+      const gen = nowPlayingCoverGen;
+      const renderCoverFallback = () => {
+        if (signal.aborted || gen !== nowPlayingCoverGen) return;
+        nowPlayingCoverEl.innerHTML =
+          type === "tv" ? icons.tv() : icons.film();
+      };
+      if (primaryPath) {
         const img = document.createElement("img");
-        img.src = coverKey;
         img.alt = "";
         img.referrerPolicy = "no-referrer";
         img.decoding = "async";
+        let triedBackdrop = false;
+        img.addEventListener(
+          "error",
+          () => {
+            if (signal.aborted || gen !== nowPlayingCoverGen) return;
+            if (
+              !triedBackdrop &&
+              details?.poster_path &&
+              details?.backdrop_path &&
+              primaryPath === details.poster_path
+            ) {
+              triedBackdrop = true;
+              img.src = `https://image.tmdb.org/t/p/w300${details.backdrop_path}`;
+              return;
+            }
+            img.remove();
+            renderCoverFallback();
+          },
+          { signal }
+        );
+        img.src = `https://image.tmdb.org/t/p/w185${primaryPath}`;
         nowPlayingCoverEl.replaceChildren(img);
       } else {
-        nowPlayingCoverEl.innerHTML =
-          type === "tv" ? icons.tv() : icons.film();
+        renderCoverFallback();
       }
     }
     nowPlayingTitleEl.textContent = displayTitle || t("common.untitled");
-    nowPlayingEl.hidden = false;
+    nowPlayingBtn.setAttribute("aria-label", t("player.infoOpenAria"));
+    nowPlayingWrap.hidden = false;
+    if (isNowPlayingInfoOpen) {
+      renderNowPlayingPopover();
+    }
   }
 
   const stageEl = document.createElement("div");
@@ -835,6 +1258,7 @@ export function mount(
   }
 
   function openManualSearch() {
+    closeNowPlayingInfo();
     isManualPickerOpen = true;
     isEpisodePopoverOpen = true;
     const defaultKw =
@@ -2684,6 +3108,7 @@ export function mount(
         }
 
         triggerBtn.addEventListener("click", () => {
+          closeNowPlayingInfo();
           isEpisodePopoverOpen = !isEpisodePopoverOpen;
           if (!isEpisodePopoverOpen) {
             isManualPickerOpen = false;
@@ -3148,14 +3573,21 @@ export function mount(
     hlsController?.syncControls();
   }
 
-  // Outside click closes episode / switch-match popover
+  // Outside click closes episode / switch-match / now-playing info popover
   window.addEventListener(
     "mousedown",
     (e) => {
+      const targetNode = e.target as Node;
+      if (
+        isNowPlayingInfoOpen &&
+        !nowPlayingWrap.contains(targetNode)
+      ) {
+        closeNowPlayingInfo();
+      }
       if (
         (isEpisodePopoverOpen || isManualPickerOpen) &&
         popoverWrapRef &&
-        !popoverWrapRef.contains(e.target as Node)
+        !popoverWrapRef.contains(targetNode)
       ) {
         isEpisodePopoverOpen = false;
         isManualPickerOpen = false;
@@ -3166,7 +3598,20 @@ export function mount(
     { signal }
   );
 
-  // Escape / Back closes episode / switch-match popover first, otherwise invokes handleBack()
+  const onFullscreenChange = () => {
+    if (
+      document.fullscreenElement ||
+      (document as any).webkitFullscreenElement
+    ) {
+      closeNowPlayingInfo();
+    }
+  };
+  document.addEventListener("fullscreenchange", onFullscreenChange, { signal });
+  document.addEventListener("webkitfullscreenchange", onFullscreenChange, {
+    signal,
+  });
+
+  // Escape / Back closes active popover first, otherwise invokes handleBack()
   window.addEventListener(
     "keydown",
     (e) => {
@@ -3184,6 +3629,10 @@ export function mount(
           return;
         }
         e.preventDefault();
+        if (isNowPlayingInfoOpen) {
+          closeNowPlayingInfo();
+          return;
+        }
         if (isEpisodePopoverOpen || isManualPickerOpen) {
           isEpisodePopoverOpen = false;
           isManualPickerOpen = false;
@@ -3207,7 +3656,11 @@ export function mount(
       if (resolving || sources.length === 0) return;
 
       const target = e.target as HTMLElement | null;
-      if (target?.closest?.(".episodes-popover, .modal-backdrop")) {
+      if (
+        target?.closest?.(
+          ".episodes-popover, .now-playing-popover, .modal-backdrop"
+        )
+      ) {
         return;
       }
       // While video is playing, only wheel-paginate servers when pointer is over the bottom server bar
@@ -3285,6 +3738,7 @@ export function mount(
     backBtn.setAttribute("aria-label", t("player.backAria"));
     const backLabelSpan = backBtn.querySelector(".back-btn-inner > span");
     if (backLabelSpan) backLabelSpan.textContent = t("player.back");
+    nowPlayingBtn.setAttribute("aria-label", t("player.infoOpenAria"));
     if (details) {
       syncHeadMeta();
     }
@@ -3372,6 +3826,7 @@ export function mount(
 
   return {
     destroy() {
+      clearNowPlayingPosterRetry();
       flushCurrentPlayback();
       abortDanmakuFetch();
       ac.abort();

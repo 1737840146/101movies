@@ -107,6 +107,7 @@ function getSpatialCandidates(): HTMLElement[] {
   const scope: ParentNode =
     document.querySelector(".modal-backdrop") ||
     document.querySelector(".episodes-popover") ||
+    document.querySelector(".now-playing-popover:not([hidden])") ||
     document.querySelector(".pctrl-menu:not([hidden])") ||
     document;
 
@@ -230,6 +231,7 @@ function attachSpatialNavigation() {
       if (
         !document.querySelector(".modal-backdrop") &&
         !document.querySelector(".episodes-popover") &&
+        !document.querySelector(".now-playing-popover:not([hidden])") &&
         window.location.pathname.startsWith("/player/")
       ) {
         const backBtn = document.querySelector<HTMLElement>(".back-btn");
@@ -272,7 +274,9 @@ function attachSpatialNavigation() {
     if (
       (dir === "left" || dir === "right") &&
       (!active || active === document.body) &&
-      !document.querySelector(".modal-backdrop, .episodes-popover") &&
+      !document.querySelector(
+        ".modal-backdrop, .episodes-popover, .now-playing-popover:not([hidden])"
+      ) &&
       document.querySelector(".player-video-wrap video")
     ) {
       return;

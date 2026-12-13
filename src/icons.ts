@@ -42,6 +42,8 @@ export const icons = {
     svg(`<path d="m9 18 6-6-6-6"/>`, className),
   chevronUp: (className = "", size = 14) =>
     svg(`<path d="m18 15-6-6-6 6"/>`, className, { size }),
+  chevronDown: (className = "", size = 14) =>
+    svg(`<path d="m6 9 6 6 6-6"/>`, className, { size }),
   arrowLeft: (className = "", size = 18) =>
     svg(`<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>`, className, { size }),
   bookmark: (className = "", size = 16, filled = false) =>
