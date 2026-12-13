@@ -2825,22 +2825,6 @@ svg {
   overflow: hidden;
 }
 
-.now-playing-popover-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding-top: 2px;
-}
-
-.now-playing-popover-actions .watch-later-btn,
-.now-playing-popover-actions .imdb-btn,
-.now-playing-popover-actions .douban-btn {
-  height: 34px;
-  padding: 0 12px;
-  font-size: 12px;
-}
-
 @media (min-width: 640px) {
   .player-now-playing-wrap {
     max-width: calc(100vw - 180px);
@@ -6269,10 +6253,6 @@ html.ios-standalone .modal-backdrop {
 
   .now-playing-popover-meta > * + * {
     margin-left: 6px;
-  }
-
-  .now-playing-popover-actions > * + * {
-    margin-left: 8px;
   }
 
   .pctrl-left > :not([hidden]) ~ :not([hidden]),
