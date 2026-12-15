@@ -65,7 +65,7 @@ jobs:
             Lightweight Android TV WebView wrapper for [101movies.cc](https://101movies.cc) (~34 KB, zero Google Play Services).
 
             ### Highlights
-            - Pure OLED `#000000` UI, 1080p TV viewport scaling (`1920×1080`), TV launcher banner (`320×180`)
+            - Pure OLED `#000000` UI, big-screen TV layout scaling, TV launcher banner (`320×180`)
             - Remote D-pad navigation, Back button handling, media playback keys, Channel Up/Down page flipping
             - Fullscreen HTML5 playback, auto-next support, persistent local history & saved list
 

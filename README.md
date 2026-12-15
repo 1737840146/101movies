@@ -47,7 +47,7 @@ Minimalist movie, TV, and anime browser with an HLS player built in Vanilla Type
 </p>
 
 * **Lightweight Wrapper** *(~34 KB, zero Google Play Services)*: Runs on Android TV, Google TV, and generic AOSP TV boxes (`minSdk 21`)
-* **Full 1080p TV Layout & Remote**: Scales cleanly to `1920×1080` with D-pad navigation, Back focus restore, media keys, and Channel Up/Down pagination
+* **TV Layout & Remote**: Built for big screen TVs with D-pad navigation, Back focus restore, media keys, and Channel Up/Down pagination
 * **No Rebuild Needed**: Web updates on `101movies.cc` appear automatically; download [101movies-tv.apk](https://github.com/dexterchock/101movies/releases/latest/download/101movies-tv.apk) from [Releases](https://github.com/dexterchock/101movies/releases/latest) or build from [android-tv/](android-tv/)
 
 ## Highlights

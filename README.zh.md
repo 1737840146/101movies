@@ -47,7 +47,7 @@
 </p>
 
 * **超轻量封装** *(仅 ~34 KB，零 Google Play 服务依赖)*：适配 Android TV、Google TV 与各类安卓电视盒子（Android 5.0+）
-* **完整 1080p 电视布局与遥控器适配**：自动按 `1920×1080` 比例渲染，支持方向键、返回焦点恢复、媒体按键与频道上下翻页
+* **大屏布局与遥控器适配**：专为电视大屏优化，支持方向键导航、返回焦点恢复、媒体按键与频道上下翻页
 * **网页更新免重装**：网页端更新自动生效；可在 [Releases](https://github.com/dexterchock/101movies/releases/latest) 直接下载 [101movies-tv.apk](https://github.com/dexterchock/101movies/releases/latest/download/101movies-tv.apk) 或使用 [android-tv/](android-tv/) 自行编译
 
 ## 核心亮点
