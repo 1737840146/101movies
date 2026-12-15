@@ -374,7 +374,7 @@ function resetTransientPrimaryFailures(): void {
 
 // Race fetch() against an abort listener so legacy Chromium (e.g. Chrome 56 / Tizen 4.0)
 // whose native fetch ignores polyfilled AbortSignal still rejects on timeout/cancel.
-function fetchWithAbortRace(
+export function fetchWithAbortRace(
   url: string,
   init: RequestInit | undefined,
   signal: AbortSignal
@@ -1275,22 +1275,21 @@ export const api = {
       );
     }
 
-    const queryParts = [
+    const baseQueryParts = [
       `type=${encodeURIComponent(type)}`,
       `id=${encodeURIComponent(id)}`,
       `v=${VOD_API_VERSION}`,
     ];
     if (customKeyword && customKeyword.trim()) {
-      queryParts.push(`wd=${encodeURIComponent(customKeyword.trim())}`);
+      baseQueryParts.push(`wd=${encodeURIComponent(customKeyword.trim())}`);
     }
     if (disabledIds.length > 0) {
-      queryParts.push(`disabled=${encodeURIComponent(disabledIds.join(","))}`);
+      baseQueryParts.push(`disabled=${encodeURIComponent(disabledIds.join(","))}`);
     }
-    if (bypassCache) {
-      queryParts.push(`_r=${Date.now()}`);
-    }
-
-    const apiPath = `/api/vod/resolve?${queryParts.join("&")}`;
+    const persistPath = `/api/vod/resolve?${baseQueryParts.join("&")}`;
+    const apiPath = bypassCache
+      ? `${persistPath}&_r=${Date.now()}`
+      : persistPath;
     const controller = new AbortController();
     const hasCustomKeyword = Boolean(customKeyword && customKeyword.trim());
     const canPersistVod = !hasCustomKeyword && disabledIds.length === 0;
@@ -1306,7 +1305,7 @@ export const api = {
           if (canPersistVod) {
             writePersistentCache(
               "local",
-              apiPath,
+              persistPath,
               data,
               data.isOngoing ? ONGOING_VOD_RESOLVE_TTL_MS : VOD_RESOLVE_TTL_MS
             );

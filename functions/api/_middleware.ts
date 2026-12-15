@@ -221,7 +221,9 @@ export const onRequest: PagesFunction = async (context) => {
           (Date.now() - cachedAt) / 1000 > freshTtl;
 
         const outHeaders = new Headers(cached.headers);
-        if (clientCc) {
+        if (isStale) {
+          outHeaders.set("Cache-Control", "public, max-age=0, s-maxage=0");
+        } else if (clientCc) {
           outHeaders.set("Cache-Control", clientCc);
         }
         outHeaders.delete("X-Cached-At");
@@ -326,6 +328,10 @@ export const onRequest: PagesFunction = async (context) => {
         cache.put(cacheKey, toStore).catch(() => {});
       }
     }
+  }
+
+  if (bypassCacheRead && response.status === 200) {
+    headers.set("Cache-Control", "no-store");
   }
 
   return new Response(body, {
