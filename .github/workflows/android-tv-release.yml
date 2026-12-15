@@ -4,11 +4,6 @@ on:
   push:
     tags:
       - "tv-v*"
-    branches:
-      - main
-    paths:
-      - "android-tv/**"
-      - ".github/workflows/android-tv-release.yml"
   workflow_dispatch:
 
 permissions:
@@ -36,12 +31,13 @@ jobs:
           yes | "$SDKMANAGER" "build-tools;35.0.1" "platforms;android-35" >/dev/null || true
 
       - name: Decode release keystore
-        if: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
-          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/release.jks"
-          echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/release.jks" >> "$GITHUB_ENV"
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/release.jks"
+            echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/release.jks" >> "$GITHUB_ENV"
+          fi
 
       - name: Build & sign Android TV APK
         env:
