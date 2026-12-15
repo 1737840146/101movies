@@ -299,9 +299,11 @@ function attachSpatialNavigation() {
 
     if (!active || active === document.body || !candidates.includes(active)) {
       e.preventDefault();
+      const navActive = document.querySelector<HTMLElement>(".bottom-nav-link.is-active");
+      const firstCard = document.querySelector<HTMLElement>(".media-card");
       const initial =
-        document.querySelector<HTMLElement>(".bottom-nav-link.is-active") ||
-        document.querySelector<HTMLElement>(".media-card") ||
+        (navActive && candidates.includes(navActive) ? navActive : null) ||
+        (firstCard && candidates.includes(firstCard) ? firstCard : null) ||
         candidates[0];
       initial?.focus({ preventScroll: true });
       return;

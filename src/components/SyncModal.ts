@@ -42,6 +42,7 @@ export function openSyncModal(onClose: () => void): SyncModalController {
   let autoRenewCount = 0;
   const MAX_AUTO_RENEWALS = 2;
   let codeFetchAc: AbortController | null = null;
+  const prevFocused = document.activeElement as HTMLElement | null;
 
   const backdrop = document.createElement("div");
   backdrop.className = "modal-backdrop";
@@ -195,6 +196,13 @@ export function openSyncModal(onClose: () => void): SyncModalController {
   const handleClose = () => {
     destroy();
     onClose();
+    if (prevFocused && prevFocused.isConnected) {
+      try {
+        prevFocused.focus({ preventScroll: true });
+      } catch {
+        prevFocused.focus();
+      }
+    }
   };
 
   backdrop.addEventListener("click", handleClose, { signal });
@@ -562,6 +570,12 @@ export function openSyncModal(onClose: () => void): SyncModalController {
   } else {
     renderMode();
     void fetchFreshCode();
+  }
+
+  try {
+    closeBtn.focus({ preventScroll: true });
+  } catch {
+    closeBtn.focus();
   }
 
   return { destroy };
