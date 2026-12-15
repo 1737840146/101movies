@@ -1,6 +1,5 @@
 /*
   Cache-Control: public, max-age=0, must-revalidate
-  Link: <https://image.tmdb.org>; rel=preconnect
   X-Robots-Tag: noindex, nofollow, noarchive
 /
   ! X-Robots-Tag
