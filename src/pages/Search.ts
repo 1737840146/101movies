@@ -618,7 +618,32 @@ export function mount(container: HTMLElement): ViewCleanup {
 
       guideLink.append(guideMain, guideBadge);
 
-      pulseWrap.append(contactBtn, guideLink);
+      const tvAppLink = document.createElement("a");
+      tvAppLink.className = "search-contact-btn search-guide-link";
+      tvAppLink.href = "/downloads/101movies-tv.apk";
+      tvAppLink.setAttribute("download", "101movies-tv.apk");
+      tvAppLink.tabIndex = 0;
+      tvAppLink.setAttribute("aria-label", t("search.tvAppAria"));
+      tvAppLink.title = t("search.tvAppAria");
+
+      const tvAppMain = document.createElement("span");
+      tvAppMain.className = "search-contact-main";
+      tvAppMain.innerHTML = icons.tv("search-contact-icon", 16);
+
+      const tvAppText = document.createElement("span");
+      tvAppText.className = "search-contact-text";
+      tvAppText.textContent = t("search.tvAppLabel");
+      tvAppMain.appendChild(tvAppText);
+
+      const tvAppBadge = document.createElement("span");
+      tvAppBadge.className = "search-guide-badge-inner";
+      tvAppBadge.innerHTML = `<span>${escapeHtml(
+        t("search.tvAppBadge")
+      )}</span>${icons.download("search-guide-ext-icon", 13)}`;
+
+      tvAppLink.append(tvAppMain, tvAppBadge);
+
+      pulseWrap.append(contactBtn, guideLink, tvAppLink);
       emptyStack.appendChild(pulseWrap);
 
       if (AUTHOR_NOTE) {

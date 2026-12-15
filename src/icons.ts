@@ -69,10 +69,11 @@ export const icons = {
       `<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/>`,
       className
     ),
-  tv: (className = "") =>
+  tv: (className = "", size?: number) =>
     svg(
       `<rect width="20" height="15" x="2" y="7" rx="2" ry="2"/><polyline points="17 2 12 7 7 2"/>`,
-      className
+      className,
+      size ? { size } : {}
     ),
   x: (className = "", size?: number, strokeWidth = 2) =>
     svg(`<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`, className, {
@@ -197,6 +198,12 @@ export const icons = {
   compass: (className = "", size = 16) =>
     svg(
       `<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>`,
+      className,
+      { size }
+    ),
+  download: (className = "", size = 14) =>
+    svg(
+      `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>`,
       className,
       { size }
     ),

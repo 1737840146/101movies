@@ -40,12 +40,22 @@
   </tr>
 </table>
 
+## Android TV 电视端
+
+<p>
+  <img src="docs/ui-android-tv.png" width="100%" alt="101Movies Android TV 电视端界面" />
+</p>
+
+* **超轻量封装** *(仅 ~34 KB，零 Google Play 服务依赖)*：适配 Android TV、Google TV 与各类安卓电视盒子（Android 5.0+）
+* **完整 1080p 电视布局与遥控器适配**：自动按 `1920×1080` 比例渲染，支持方向键、返回焦点恢复、媒体按键与频道上下翻页
+* **网页更新免重装**：网页端更新自动生效；可在 [Releases](https://github.com/dexterchock/101movies/releases/latest) 直接下载 [101movies-tv.apk](https://github.com/dexterchock/101movies/releases/latest/download/101movies-tv.apk) 或使用 [android-tv/](android-tv/) 自行编译
+
 ## 核心亮点
 
 * **插播广告过滤**：内置闭源 `.m3u8` 过滤与浏览器端 TS PTS 跳转去广告
 * **无广告、免账号、零追踪**：无任何广告弹窗，无需注册，不追踪用户行为
 * **极简 OLED 纯黑界面**：纯黑 `#000000` 设计，集成 TMDB 趋势、榜单、搜索与中英双语
-* **全平台兼容**：适配手机、平板、电脑、PWA 及 Samsung Tizen 4.0 / Chromium 56 智能电视
+* **全平台兼容**：适配手机、平板、电脑、PWA、Android TV（[APK](https://github.com/dexterchock/101movies/releases/latest)）及 Samsung Tizen 4.0 / Chromium 56 智能电视
 
 ![101Movies Social Preview](public/og-image.png)
 
