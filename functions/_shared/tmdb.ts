@@ -205,14 +205,15 @@ export async function fetchTmdb(
     }
   }
 
-  const releasedCandidates = filterReleasedMedia(rawCombined, minVotes).slice(0, 24);
+  const releasedCandidates = filterReleasedMedia(rawCombined, minVotes).slice(0, 40);
   const verifiedResults = await filterItemsByServerAvailability(
     releasedCandidates,
     defaultType,
     apiKey,
     12,
     { used: 0, max: 32 },
-    catalogDb
+    catalogDb,
+    32
   );
 
   if (verifiedResults.length > 0) {
@@ -293,14 +294,15 @@ export async function fetchTrendingRegion(
     }
   }
 
-  const releasedCandidates = filterReleasedMedia(combined, 1).slice(0, 24);
+  const releasedCandidates = filterReleasedMedia(combined, 1).slice(0, 40);
   const results = await filterItemsByServerAvailability(
     releasedCandidates,
     type,
     apiKey,
     12,
     { used: 0, max: 32 },
-    catalogDb
+    catalogDb,
+    32
   );
 
   if (results.length > 0) {
