@@ -987,8 +987,8 @@ function buildTrendingPath(type: "movie" | "tv", genre?: string): string {
   const resolved = resolveEffectiveGenre(type, genre);
   const query =
     resolved && resolved !== "all"
-      ? `?genre=${encodeURIComponent(resolved)}&v=7`
-      : "?v=7";
+      ? `?genre=${encodeURIComponent(resolved)}&v=8`
+      : "?v=8";
   return `/api/tmdb/trending/${type}${query}`;
 }
 
@@ -1002,7 +1002,7 @@ function buildRankingsPath(
     resolved && resolved !== "all"
       ? `&genre=${encodeURIComponent(resolved)}`
       : "";
-  return `/api/tmdb/discover/${type}?year=${year}${genreQuery}&v=7`;
+  return `/api/tmdb/discover/${type}?year=${year}${genreQuery}&v=8`;
 }
 
 function normalizeSearchQuery(query: string): {

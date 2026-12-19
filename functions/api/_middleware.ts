@@ -3,6 +3,7 @@ import {
   buildForbiddenResponse,
   evaluateSameOriginGuard,
   isAllowedOrigin,
+  isBackupOrPreviewHost,
   isLocalDevHost,
   isOgApiPath,
   isVodProxyApiPath,
@@ -27,6 +28,9 @@ function normalizeCacheKeyUrl(
     `https://api-cache.101movies.internal${url.pathname}`
   );
   normalized.searchParams.set("__ecv", EDGE_CACHE_VERSION);
+  if (isBackupOrPreviewHost(url)) {
+    normalized.searchParams.set("__host", url.hostname.toLowerCase());
+  }
   if (resolveSecretFingerprint && url.pathname.includes("/vod/resolve")) {
     normalized.searchParams.set("__ps", resolveSecretFingerprint);
   }
