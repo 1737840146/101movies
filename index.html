@@ -147,7 +147,7 @@
         var p = window.location.pathname || "/";
         if (p === "/" || p === "") {
           var t = ss("trending_media_type") === "tv" ? "tv" : "movie";
-          var cat = normCat(ss(t === "tv" ? "home_tv_category" : "home_movie_category")) || "all";
+          var cat = normCat(ss("home_category") || ss(t === "tv" ? "home_tv_category" : "home_movie_category")) || "all";
           var r = resolveGenre(t, cat);
           var q = r && r !== "all" ? "?genre=" + encodeURIComponent(r) + "&v=8" : "?v=8";
           kick("/api/tmdb/trending/" + t + q);
