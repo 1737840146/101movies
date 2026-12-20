@@ -30,12 +30,12 @@ export function isChineseOriginItem(item: any): boolean {
   const origLang = String(item.original_language || "").toLowerCase().trim();
   if (CHINESE_LANGS.has(origLang)) return true;
 
-  const originCountries = Array.isArray(item.origin_country)
+  const originCountries: string[] = Array.isArray(item.origin_country)
     ? item.origin_country
         .map((c: any) => String(c || "").toUpperCase().trim())
         .filter(Boolean)
     : [];
-  const prodCountries = Array.isArray(item.production_countries)
+  const prodCountries: string[] = Array.isArray(item.production_countries)
     ? item.production_countries
         .map((c: any) => String(c?.iso_3166_1 || "").toUpperCase().trim())
         .filter(Boolean)
