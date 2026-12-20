@@ -56,7 +56,7 @@ struct Params {
   debandRadius: f32,
   highlightSat: f32,
   _pad: f32,
-};
+}
 
 @group(0) @binding(0) var srcTex: texture_2d<f32>;
 @group(0) @binding(1) var srcSampler: sampler;
@@ -65,7 +65,7 @@ struct Params {
 struct VsOut {
   @builtin(position) pos: vec4<f32>,
   @location(0) uv: vec2<f32>,
-};
+}
 
 @vertex
 fn vsMain(@builtin(vertex_index) idx: u32) -> VsOut {
@@ -83,7 +83,7 @@ fn vsMain(@builtin(vertex_index) idx: u32) -> VsOut {
 
 fn hash12(p: vec2<f32>) -> f32 {
   var p3 = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
+  p3 = p3 + vec3<f32>(dot(p3, p3.yzx + vec3<f32>(33.33)));
   return fract((p3.x + p3.y) * p3.z);
 }
 
@@ -130,7 +130,7 @@ fn safeRgb(rgb: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fsMain(in: VsOut) -> @location(0) vec4<f32> {
   let texDims = vec2<f32>(textureDimensions(srcTex));
-  let pt = 1.0 / max(texDims, vec2<f32>(1.0));
+  let pt = vec2<f32>(1.0) / max(texDims, vec2<f32>(1.0));
   let center = textureSampleLevel(srcTex, srcSampler, in.uv, 0.0).rgb;
 
   // 1-iteration 4-tap libplacebo-style deband in gamma space before HDR expansion.
@@ -236,19 +236,21 @@ export function watchHdrDisplayChange(
   }
 }
 
-export function createHdrPostProcessor(
+export async function createHdrPostProcessor(
   device: any,
   canvas: HTMLCanvasElement
-): HdrPostProcessorController | null {
-  if (!device || !canvas) return null;
+): Promise<{ controller: HdrPostProcessorController | null; error?: string }> {
+  if (!device || !canvas) return { controller: null };
 
   let context: any = null;
   try {
     context = canvas.getContext("webgpu");
-  } catch {
-    return null;
+  } catch (err: any) {
+    return { controller: null, error: String(err?.message || "no webgpu ctx") };
   }
-  if (!context || typeof context.configure !== "function") return null;
+  if (!context || typeof context.configure !== "function") {
+    return { controller: null, error: "no webgpu ctx" };
+  }
 
   try {
     context.configure({
@@ -256,10 +258,10 @@ export function createHdrPostProcessor(
       format: "rgba16float",
       colorSpace: "srgb",
       toneMapping: { mode: "extended" },
-      alphaMode: "opaque",
+      alphaMode: "premultiplied",
     });
-  } catch {
-    return null;
+  } catch (err: any) {
+    return { controller: null, error: String(err?.message || "hdr config fail") };
   }
 
   const texUsageGlobal = (globalThis as any).GPUTextureUsage;
@@ -312,6 +314,20 @@ export function createHdrPostProcessor(
       code: HDR_WGSL_SHADER,
     });
 
+    if (typeof shaderModule.getCompilationInfo === "function") {
+      const info = await shaderModule.getCompilationInfo();
+      const firstErr = Array.isArray(info?.messages)
+        ? info.messages.find((m: any) => m?.type === "error")
+        : null;
+      if (firstErr) {
+        cleanupResources();
+        return {
+          controller: null,
+          error: "WGSL: " + String(firstErr.message || "compile error"),
+        };
+      }
+    }
+
     sampler = device.createSampler({
       magFilter: "linear",
       minFilter: "linear",
@@ -325,7 +341,7 @@ export function createHdrPostProcessor(
       usage: uniformBufUsage,
     });
 
-    pipeline = device.createRenderPipeline({
+    const pipelineDesc = {
       label: "101movies-hdr-pipeline",
       layout: "auto",
       vertex: {
@@ -340,10 +356,17 @@ export function createHdrPostProcessor(
       primitive: {
         topology: "triangle-list",
       },
-    });
-  } catch {
+    };
+    pipeline =
+      typeof device.createRenderPipelineAsync === "function"
+        ? await device.createRenderPipelineAsync(pipelineDesc)
+        : device.createRenderPipeline(pipelineDesc);
+  } catch (err: any) {
     cleanupResources();
-    return null;
+    return {
+      controller: null,
+      error: String(err?.message || "pipeline failed"),
+    };
   }
 
   const writePresetUniforms = (style: HdrStyle) => {
@@ -362,78 +385,80 @@ export function createHdrPostProcessor(
   };
 
   return {
-    ensureOutputTexture(width: number, height: number): any {
-      if (destroyed) return null;
-      const w = Math.max(1, Math.round(width));
-      const h = Math.max(1, Math.round(height));
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
-      }
-      if (!outputTexture || outputW !== w || outputH !== h) {
-        if (outputTexture) {
-          try {
-            outputTexture.destroy?.();
-          } catch {}
-          outputTexture = null;
+    controller: {
+      ensureOutputTexture(width: number, height: number): any {
+        if (destroyed) return null;
+        const w = Math.max(1, Math.round(width));
+        const h = Math.max(1, Math.round(height));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
         }
-        cachedBindGroup = null;
-        cachedBindTex = null;
-        outputTexture = device.createTexture({
-          label: "101movies-websr-hdr-input",
-          size: [w, h],
-          format: "rgba16float",
-          usage: outputTexUsage,
+        if (!outputTexture || outputW !== w || outputH !== h) {
+          if (outputTexture) {
+            try {
+              outputTexture.destroy?.();
+            } catch {}
+            outputTexture = null;
+          }
+          cachedBindGroup = null;
+          cachedBindTex = null;
+          outputTexture = device.createTexture({
+            label: "101movies-websr-hdr-input",
+            size: [w, h],
+            format: "rgba16float",
+            usage: outputTexUsage,
+          });
+          outputW = w;
+          outputH = h;
+        }
+        return outputTexture;
+      },
+
+      render(srcTexture: any, style: HdrStyle): void {
+        if (destroyed || !srcTexture || !pipeline || !uniformBuffer || !sampler) {
+          return;
+        }
+        writePresetUniforms(style);
+
+        if (!cachedBindGroup || cachedBindTex !== srcTexture) {
+          cachedBindGroup = device.createBindGroup({
+            layout: pipeline.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: srcTexture.createView() },
+              { binding: 1, resource: sampler },
+              { binding: 2, resource: { buffer: uniformBuffer } },
+            ],
+          });
+          cachedBindTex = srcTexture;
+        }
+
+        const targetView = context.getCurrentTexture().createView();
+        const encoder = device.createCommandEncoder({
+          label: "101movies-hdr-encoder",
         });
-        outputW = w;
-        outputH = h;
-      }
-      return outputTexture;
-    },
-
-    render(srcTexture: any, style: HdrStyle): void {
-      if (destroyed || !srcTexture || !pipeline || !uniformBuffer || !sampler) {
-        return;
-      }
-      writePresetUniforms(style);
-
-      if (!cachedBindGroup || cachedBindTex !== srcTexture) {
-        cachedBindGroup = device.createBindGroup({
-          layout: pipeline.getBindGroupLayout(0),
-          entries: [
-            { binding: 0, resource: srcTexture.createView() },
-            { binding: 1, resource: sampler },
-            { binding: 2, resource: { buffer: uniformBuffer } },
+        const pass = encoder.beginRenderPass({
+          colorAttachments: [
+            {
+              view: targetView,
+              clearValue: { r: 0, g: 0, b: 0, a: 1 },
+              loadOp: "clear",
+              storeOp: "store",
+            },
           ],
         });
-        cachedBindTex = srcTexture;
-      }
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, cachedBindGroup);
+        pass.draw(3, 1, 0, 0);
+        pass.end();
+        device.queue.submit([encoder.finish()]);
+      },
 
-      const targetView = context.getCurrentTexture().createView();
-      const encoder = device.createCommandEncoder({
-        label: "101movies-hdr-encoder",
-      });
-      const pass = encoder.beginRenderPass({
-        colorAttachments: [
-          {
-            view: targetView,
-            clearValue: { r: 0, g: 0, b: 0, a: 1 },
-            loadOp: "clear",
-            storeOp: "store",
-          },
-        ],
-      });
-      pass.setPipeline(pipeline);
-      pass.setBindGroup(0, cachedBindGroup);
-      pass.draw(3, 1, 0, 0);
-      pass.end();
-      device.queue.submit([encoder.finish()]);
-    },
-
-    destroy(): void {
-      if (destroyed) return;
-      destroyed = true;
-      cleanupResources();
+      destroy(): void {
+        if (destroyed) return;
+        destroyed = true;
+        cleanupResources();
+      },
     },
   };
 }

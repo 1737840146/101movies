@@ -492,8 +492,20 @@ export function createVideoUpscaler(
               ? ({ tier: 1, isMobile: true } as any)
               : ({ tier: 3, isMobile: false } as any);
             const wantHdr = isHdrDisplaySupported();
+            let hdrInitError = "";
             if (wantHdr) {
-              nextHdrPost = createHdrPostProcessor(gpu, nextCanvas);
+              const hdrResult = await createHdrPostProcessor(gpu, nextCanvas);
+              if (destroyed || !enabled || seq !== sessionSeq) {
+                try {
+                  hdrResult.controller?.destroy();
+                } catch {}
+                try {
+                  gpu.destroy();
+                } catch {}
+                return;
+              }
+              nextHdrPost = hdrResult.controller;
+              hdrInitError = hdrResult.error || "";
             }
             if (nextHdrPost) {
               // Detached HTMLCanvasElement avoids iOS WebKit OffscreenCanvas WebGPU quirks.
@@ -515,7 +527,9 @@ export function createVideoUpscaler(
                 nextCanvas = document.createElement("canvas");
                 nextCanvas.className = "player-upscale-canvas";
                 nextCanvas.setAttribute("aria-hidden", "true");
-                nextStatusLabel = "AI · SDR (no WebGPU HDR)";
+                nextStatusLabel = hdrInitError
+                  ? `AI · SDR (${hdrInitError.slice(0, 42)})`
+                  : "AI · SDR (no WebGPU HDR)";
               } else {
                 nextStatusLabel = "AI · SDR (SDR display)";
               }
@@ -530,6 +544,15 @@ export function createVideoUpscaler(
             }
             nextGpu = gpu;
             nextBackend = "webgpu";
+            let gpuErrReported = false;
+            try {
+              (gpu as any).addEventListener?.("uncapturederror", (ev: any) => {
+                if (gpuErrReported || destroyed || seq !== sessionSeq) return;
+                gpuErrReported = true;
+                const msg = String(ev?.error?.message || "validation error");
+                options.onStatus?.("AI GPU err: " + msg.slice(0, 48));
+              });
+            } catch {}
             gpu.lost
               ?.then(() => {
                 if (!destroyed && seq === sessionSeq && nextBackend === "webgpu") {
