@@ -6,35 +6,20 @@ export interface HdrPostProcessorController {
   destroy: () => void;
 }
 
-interface HdrPreset {
-  shoulderStart: number;
-  shoulderPow: number;
-  peakRatio: number;
-  maxRatioBlend: number;
-  debandThreshold: number;
-  debandRadius: number;
-  highlightSat: number;
-}
-
-const HDR_PRESETS: Record<HdrStyle, HdrPreset> = {
-  rl: {
-    shoulderStart: 0.58,
-    shoulderPow: 1.5,
-    peakRatio: 2.6,
-    maxRatioBlend: 0.3,
-    debandThreshold: 0.012,
-    debandRadius: 16.0,
-    highlightSat: 1.04,
-  },
-  an: {
-    shoulderStart: 0.68,
-    shoulderPow: 1.6,
-    peakRatio: 2.2,
-    maxRatioBlend: 0.3,
-    debandThreshold: 0.016,
-    debandRadius: 16.0,
-    highlightSat: 1.03,
-  },
+// Exact reference defaults:
+// - Filoppi/PumboAutoHDR AdvancedAutoHDR.fx (AUTO_HDR_METHOD == 6, MaxG3D):
+//   AUTO_HDR_SHOULDER_START_ALPHA = 0.0, AUTO_HDR_SHOULDER_POW = 2.5,
+//   OUTPUT_WHITE_LEVEL_NITS = 203.0 (ITU BT.2408), AUTO_HDR_MAX_NITS = 600.0 (Lilium default),
+//   HIGHLIGHT_SATURATION = 1.0 (neutral), EXTRA_HDR_SATURATION = 0.0 (neutral).
+// - haasn/libplacebo PL_DEBAND_DEFAULTS:
+//   iterations = 1, threshold = 3.0 / 1000.0, radius = 16.0.
+const PUMBO_AUTOHDR_PARAMS = {
+  shoulderStart: 0.0,
+  shoulderPow: 2.5,
+  maxWhite: 600.0 / 203.0,
+  lumaWeight: 2.0 / 3.0,
+  debandThreshold: 3.0 / 1000.0,
+  debandRadius: 16.0,
 };
 
 const HDR_MEDIA_QUERY = "(dynamic-range: high)";
@@ -50,12 +35,12 @@ const HDR_WGSL_SHADER = /* wgsl */ `
 struct Params {
   shoulderStart: f32,
   shoulderPow: f32,
-  peakRatio: f32,
-  maxRatioBlend: f32,
+  maxWhite: f32,
+  lumaWeight: f32,
   debandThreshold: f32,
   debandRadius: f32,
-  highlightSat: f32,
-  _pad: f32,
+  _pad0: f32,
+  _pad1: f32,
 }
 
 @group(0) @binding(0) var srcTex: texture_2d<f32>;
@@ -148,32 +133,21 @@ fn fsMain(in: VsOut) -> @location(0) vec4<f32> {
   let avg = (s1 + s2 + s3 + s4) * 0.25;
 
   let diff = abs(center - avg);
-  let maxDiff = max(diff.r, max(diff.g, diff.b));
-  let w = 1.0 - smoothstep(params.debandThreshold * 0.5, params.debandThreshold, maxDiff);
-  let debanded = safeRgb(mix(center, avg, w));
+  let bound = vec3<f32>(params.debandThreshold);
+  let debanded = safeRgb(select(avg, center, diff > bound));
 
   // Decode WebSR gamma sRGB output into linear light for ITMO.
   let lin = srgbToLinear(debanded);
 
-  // PumboAutoHDR Method 6: hue-preserving blend of BT.709 luminance & max channel.
-  let yWeights = vec3<f32>(0.2126, 0.7152, 0.0722);
-  let yLin = dot(lin, yWeights);
+  // Filoppi/PumboAutoHDR AdvancedAutoHDR.fx AUTO_HDR_METHOD == 6 (MaxG3D):
+  // hue-conserving blend of max channel and BT.709 luminance (lerp(max, Y, 2/3)).
+  let yLin = dot(lin, vec3<f32>(0.2126, 0.7152, 0.0722));
   let maxC = max(lin.r, max(lin.g, lin.b));
-  let sdrRatio = mix(yLin, maxC, params.maxRatioBlend);
-
-  var hdrLin = lin;
-  if (sdrRatio > params.shoulderStart) {
-    let denom = max(1.0 - params.shoulderStart, 0.0001);
-    let t = clamp((sdrRatio - params.shoulderStart) / denom, 0.0, 1.0);
-    let extra = pow(t, params.shoulderPow) * (params.peakRatio - 1.0);
-    let scale = (sdrRatio + extra) / max(sdrRatio, 0.000001);
-    hdrLin = lin * scale;
-
-    // Gentle highlight-only saturation boost (zero shift at or below shoulderStart).
-    let hdrY = dot(hdrLin, yWeights);
-    let sat = mix(1.0, params.highlightSat, t);
-    hdrLin = max(mix(vec3<f32>(hdrY), hdrLin, sat), vec3<f32>(0.0));
-  }
+  let sdrRatio = max(mix(maxC, yLin, params.lumaWeight), params.shoulderStart);
+  let shoulderRatio = 1.0 - max(1.0 - sdrRatio, 0.0) / max(1.0 - params.shoulderStart, 0.0001);
+  let extraRatio = pow(max(shoulderRatio, 0.0), params.shoulderPow) * (params.maxWhite - 1.0);
+  let scale = select(1.0, (sdrRatio + extraRatio) / sdrRatio, sdrRatio > 0.000001);
+  let hdrLin = lin * scale;
 
   // Re-encode with extended sRGB OETF for rgba16float + colorSpace:"srgb" + toneMapping:{mode:"extended"}.
   let outRgb = safeRgb(linearToSrgb(hdrLin));
@@ -274,7 +248,16 @@ export async function createHdrPostProcessor(
     (bufUsageGlobal?.UNIFORM ?? BUF_USAGE_UNIFORM) |
     (bufUsageGlobal?.COPY_DST ?? BUF_USAGE_COPY_DST);
 
-  const uniformData = new Float32Array(8);
+  const uniformData = new Float32Array([
+    PUMBO_AUTOHDR_PARAMS.shoulderStart,
+    PUMBO_AUTOHDR_PARAMS.shoulderPow,
+    PUMBO_AUTOHDR_PARAMS.maxWhite,
+    PUMBO_AUTOHDR_PARAMS.lumaWeight,
+    PUMBO_AUTOHDR_PARAMS.debandThreshold,
+    PUMBO_AUTOHDR_PARAMS.debandRadius,
+    0,
+    0,
+  ]);
   let uniformBuffer: any = null;
   let sampler: any = null;
   let pipeline: any = null;
@@ -283,7 +266,6 @@ export async function createHdrPostProcessor(
   let outputH = 0;
   let cachedBindGroup: any = null;
   let cachedBindTex: any = null;
-  let lastStyle: HdrStyle | null = null;
   let destroyed = false;
 
   const cleanupResources = () => {
@@ -340,6 +322,7 @@ export async function createHdrPostProcessor(
       size: uniformData.byteLength,
       usage: uniformBufUsage,
     });
+    device.queue.writeBuffer(uniformBuffer, 0, uniformData);
 
     const pipelineDesc = {
       label: "101movies-hdr-pipeline",
@@ -368,21 +351,6 @@ export async function createHdrPostProcessor(
       error: String(err?.message || "pipeline failed"),
     };
   }
-
-  const writePresetUniforms = (style: HdrStyle) => {
-    if (lastStyle === style || !uniformBuffer) return;
-    const p = HDR_PRESETS[style];
-    uniformData[0] = p.shoulderStart;
-    uniformData[1] = p.shoulderPow;
-    uniformData[2] = p.peakRatio;
-    uniformData[3] = p.maxRatioBlend;
-    uniformData[4] = p.debandThreshold;
-    uniformData[5] = p.debandRadius;
-    uniformData[6] = p.highlightSat;
-    uniformData[7] = 0;
-    device.queue.writeBuffer(uniformBuffer, 0, uniformData);
-    lastStyle = style;
-  };
 
   return {
     controller: {
@@ -415,11 +383,10 @@ export async function createHdrPostProcessor(
         return outputTexture;
       },
 
-      render(srcTexture: any, style: HdrStyle): void {
+      render(srcTexture: any, _style: HdrStyle): void {
         if (destroyed || !srcTexture || !pipeline || !uniformBuffer || !sampler) {
           return;
         }
-        writePresetUniforms(style);
 
         if (!cachedBindGroup || cachedBindTex !== srcTexture) {
           cachedBindGroup = device.createBindGroup({
