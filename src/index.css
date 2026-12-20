@@ -2962,6 +2962,32 @@ svg {
   opacity: 1;
 }
 
+.player-upscale-toast {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  -webkit-transform: translateX(-50%);
+  transform: translateX(-50%);
+  z-index: 6;
+  pointer-events: none;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background-color: rgba(18, 18, 18, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  opacity: 0;
+  -webkit-transition: opacity 0.2s ease;
+  transition: opacity 0.2s ease;
+}
+
+.player-upscale-toast.is-visible {
+  opacity: 1;
+}
+
 .player-danmaku-canvas {
   position: absolute;
   top: 0;

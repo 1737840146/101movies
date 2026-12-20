@@ -2,6 +2,12 @@ import type WebSRType from "@websr/websr";
 import type WebSRWebGLType from "@websr/webgl";
 import type { MediaDetails } from "../types";
 import { isDesktopPointerEnvironment } from "../utils";
+import {
+  createHdrPostProcessor,
+  type HdrPostProcessorController,
+  isHdrDisplaySupported,
+  watchHdrDisplayChange,
+} from "./HdrPostProcessor";
 
 type UpscaleStyle = "an" | "rl";
 type UpscaleEngine = WebSRType | WebSRWebGLType;
@@ -15,7 +21,7 @@ declare global {
 
 export const UPSCALE_STORAGE_KEY = "upscale_enabled";
 
-const WEBSR_SCRIPT_URL = "/upscaler/websr.js";
+const WEBSR_SCRIPT_URL = "/upscaler/websr.js?v=0.2.0";
 const WEBSR_WEBGL_SCRIPT_URL = "/upscaler/websr-webgl.js";
 
 const scriptPromises = new Map<string, Promise<void>>();
@@ -41,12 +47,25 @@ export function writeUpscalePreference(enabled: boolean): void {
   } catch {}
 }
 
+// TEMPORARY (preview iPhone inline HDR test)
+export function isMobileWebGpuTestSupported(): boolean {
+  if (typeof navigator === "undefined" || !("gpu" in navigator)) return false;
+  const ua = navigator.userAgent || "";
+  return (
+    /iPhone|iPad|iPod/i.test(ua) ||
+    (navigator.platform === "MacIntel" && (navigator.maxTouchPoints || 0) > 1)
+  );
+}
+
 /**
  * Checks whether the current browser is a capable desktop/PC environment
  * where client-side WebGPU/WebGL2 upscaling should be exposed.
  * Excludes Smart TVs, mobile/touch devices, and legacy browsers (e.g. Tizen Chrome 56).
  */
 export function isDesktopUpscaleSupported(): boolean {
+  if (isMobileWebGpuTestSupported()) {
+    return true;
+  }
   if (!isDesktopPointerEnvironment()) {
     return false;
   }
@@ -134,6 +153,7 @@ export interface VideoUpscalerOptions {
   onActiveChange?: (active: boolean) => void;
   onTaintedSource?: () => void;
   onDisable?: () => void;
+  onStatus?: (status: string) => void;
 }
 
 export interface VideoUpscalerController {
@@ -155,10 +175,15 @@ export function createVideoUpscaler(
   let destroyed = false;
 
   let canvas: HTMLCanvasElement | null = null;
+  let scratchCanvas: HTMLCanvasElement | null = null;
+  let hdrPost: HdrPostProcessorController | null = null;
   let engine: UpscaleEngine | null = null;
   let gpuDevice: any = null;
   let backend: "webgpu" | "webgl" | null = null;
   let sessionSeq = 0;
+  let hdrStatusLabel = "";
+  let statusEmittedForSession = false;
+  const isMobileTest = !isDesktopPointerEnvironment();
 
   let isOverlayVisible = false;
   let isStarting = false;
@@ -207,12 +232,18 @@ export function createVideoUpscaler(
     notifyActive(false);
 
     const activeEngine = engine;
+    const activeHdrPost = hdrPost;
+    const activeScratchCanvas = scratchCanvas;
     const activeGpu = gpuDevice;
     const activeCanvas = canvas;
     engine = null;
+    hdrPost = null;
+    scratchCanvas = null;
     gpuDevice = null;
     canvas = null;
     backend = null;
+    hdrStatusLabel = "";
+    statusEmittedForSession = false;
 
     const finalize = () => {
       if (activeEngine) {
@@ -220,6 +251,17 @@ export function createVideoUpscaler(
           (activeEngine as any).context?.cleanup?.();
         } catch {}
         activeEngine.destroy().catch(() => {});
+      }
+      if (activeHdrPost) {
+        try {
+          activeHdrPost.destroy();
+        } catch {}
+      }
+      if (activeScratchCanvas) {
+        try {
+          activeScratchCanvas.width = 1;
+          activeScratchCanvas.height = 1;
+        } catch {}
       }
       if (activeGpu) {
         try {
@@ -256,6 +298,7 @@ export function createVideoUpscaler(
       enabled = false;
       clearCanvasElement();
       teardownSession();
+      options.onStatus?.("AI · Off (>1080p)");
       options.onDisable?.();
       return;
     }
@@ -268,17 +311,57 @@ export function createVideoUpscaler(
     isRendering = true;
     const currentEngine = engine;
     const currentCanvas = canvas;
+    const activeHdrPost = hdrPost;
 
-    inFlightRender = currentEngine
-      .render(video)
-      .then(() => {
+    let renderPromise: Promise<void>;
+    if (activeHdrPost) {
+      const outW = video.videoWidth * 2;
+      const outH = video.videoHeight * 2;
+      const upscaledTex = activeHdrPost.ensureOutputTexture(outW, outH);
+      if (!upscaledTex) {
+        isRendering = false;
+        return;
+      }
+      renderPromise = (currentEngine as any)
+        .render(video, { output: upscaledTex })
+        .then(() => {
+          if (
+            !destroyed &&
+            enabled &&
+            seq === sessionSeq &&
+            currentCanvas.isConnected &&
+            activeHdrPost === hdrPost
+          ) {
+            activeHdrPost.render(upscaledTex, style);
+            if (!currentCanvas.classList.contains("is-ready")) {
+              currentCanvas.classList.add("is-ready");
+            }
+            notifyActive(true);
+            if (!statusEmittedForSession) {
+              statusEmittedForSession = true;
+              const label =
+                style === "an" ? "AI + HDR · Anime" : "AI + HDR · Live";
+              hdrStatusLabel = label;
+              options.onStatus?.(label);
+            }
+          }
+        });
+    } else {
+      renderPromise = currentEngine.render(video).then(() => {
         if (!destroyed && enabled && seq === sessionSeq && currentCanvas.isConnected) {
           if (!currentCanvas.classList.contains("is-ready")) {
             currentCanvas.classList.add("is-ready");
           }
           notifyActive(true);
+          if (!statusEmittedForSession && hdrStatusLabel) {
+            statusEmittedForSession = true;
+            options.onStatus?.(hdrStatusLabel);
+          }
         }
-      })
+      });
+    }
+
+    inFlightRender = renderPromise
       .catch((err: any) => {
         if (destroyed || seq !== sessionSeq) return;
         const msg = String(err?.name || "") + " " + String(err?.message || "");
@@ -349,6 +432,7 @@ export function createVideoUpscaler(
     if (isAbove1080p(video)) {
       enabled = false;
       teardownSession();
+      options.onStatus?.("AI · Off (>1080p)");
       options.onDisable?.();
       return;
     }
@@ -372,8 +456,11 @@ export function createVideoUpscaler(
       nextCanvas.setAttribute("aria-hidden", "true");
 
       let nextEngine: UpscaleEngine | null = null;
+      let nextHdrPost: HdrPostProcessorController | null = null;
+      let nextScratchCanvas: HTMLCanvasElement | null = null;
       let nextGpu: any = null;
       let nextBackend: "webgpu" | "webgl" | null = null;
+      let nextStatusLabel = "";
 
       if (WebSR) {
         let gpu: Awaited<ReturnType<typeof WebSRType.initWebGPU>> = false;
@@ -401,14 +488,46 @@ export function createVideoUpscaler(
               gpu.destroy();
               return;
             }
-            // NOTE: Keep WebGPU on cnn-2x-m + tier 3 (single-tile); cnn-2x-l hitches on mid-range GPUs.
-            nextEngine = new WebSR({
-              canvas: nextCanvas,
-              network_name: "anime4k/cnn-2x-m",
-              weights,
-              gpu,
-              tier: { tier: 3, isMobile: false } as any,
-            });
+            const webgpuTier = isMobileTest
+              ? ({ tier: 1, isMobile: true } as any)
+              : ({ tier: 3, isMobile: false } as any);
+            const wantHdr = isHdrDisplaySupported();
+            if (wantHdr) {
+              nextHdrPost = createHdrPostProcessor(gpu, nextCanvas);
+            }
+            if (nextHdrPost) {
+              // Detached HTMLCanvasElement avoids iOS WebKit OffscreenCanvas WebGPU quirks.
+              nextScratchCanvas = document.createElement("canvas");
+              // NOTE: Keep WebGPU on cnn-2x-m + tier 3 on desktop (tier 1 on mobile test).
+              nextEngine = new WebSR({
+                canvas: nextScratchCanvas,
+                network_name: "anime4k/cnn-2x-m",
+                weights,
+                gpu,
+                outputFormat: "rgba16float",
+                tier: webgpuTier,
+              });
+              nextStatusLabel =
+                activeStyle === "an" ? "AI + HDR · Anime" : "AI + HDR · Live";
+            } else {
+              if (wantHdr) {
+                // Replace canvas in case a failed extended configure() touched its context.
+                nextCanvas = document.createElement("canvas");
+                nextCanvas.className = "player-upscale-canvas";
+                nextCanvas.setAttribute("aria-hidden", "true");
+                nextStatusLabel = "AI · SDR (no WebGPU HDR)";
+              } else {
+                nextStatusLabel = "AI · SDR (SDR display)";
+              }
+              // NOTE: Keep WebGPU on cnn-2x-m + tier 3 (single-tile); cnn-2x-l hitches on mid-range GPUs.
+              nextEngine = new WebSR({
+                canvas: nextCanvas,
+                network_name: "anime4k/cnn-2x-m",
+                weights,
+                gpu,
+                tier: webgpuTier,
+              });
+            }
             nextGpu = gpu;
             nextBackend = "webgpu";
             gpu.lost
@@ -416,11 +535,19 @@ export function createVideoUpscaler(
                 if (!destroyed && seq === sessionSeq && nextBackend === "webgpu") {
                   enabled = false;
                   teardownSession();
+                  options.onStatus?.("AI · WebGPU lost");
                   options.onDisable?.();
                 }
               })
               .catch(() => {});
           } catch {
+            if (nextHdrPost) {
+              try {
+                nextHdrPost.destroy();
+              } catch {}
+              nextHdrPost = null;
+            }
+            nextScratchCanvas = null;
             try {
               gpu.destroy();
             } catch {}
@@ -430,7 +557,7 @@ export function createVideoUpscaler(
         }
       }
 
-      if (!nextEngine) {
+      if (!nextEngine && !isMobileTest) {
         // Fresh canvas required if a prior WebGPU context touched the previous element
         nextCanvas = document.createElement("canvas");
         nextCanvas.className = "player-upscale-canvas";
@@ -465,6 +592,7 @@ export function createVideoUpscaler(
             tier: { tier: 3, isMobile: false } as any,
           });
           nextBackend = "webgl";
+          nextStatusLabel = "AI · SDR (WebGL)";
         }
       }
 
@@ -472,6 +600,9 @@ export function createVideoUpscaler(
         if (seq === sessionSeq && !destroyed) {
           enabled = false;
           teardownSession();
+          if (isMobileTest) {
+            options.onStatus?.("AI · WebGPU unavailable");
+          }
           options.onDisable?.();
         }
         return;
@@ -483,6 +614,9 @@ export function createVideoUpscaler(
         } catch {}
         nextEngine?.destroy().catch(() => {});
         try {
+          nextHdrPost?.destroy();
+        } catch {}
+        try {
           nextGpu?.destroy?.();
         } catch {}
         return;
@@ -490,9 +624,13 @@ export function createVideoUpscaler(
 
       container.appendChild(nextCanvas);
       canvas = nextCanvas;
+      scratchCanvas = nextScratchCanvas;
+      hdrPost = nextHdrPost;
       engine = nextEngine;
       gpuDevice = nextGpu;
       backend = nextBackend;
+      hdrStatusLabel = nextStatusLabel;
+      statusEmittedForSession = false;
 
       renderSingleFrame(seq);
       if (!video.paused && !video.ended) {
@@ -526,6 +664,7 @@ export function createVideoUpscaler(
     if (isAbove1080p(video)) {
       enabled = false;
       teardownSession();
+      options.onStatus?.("AI · Off (>1080p)");
       options.onDisable?.();
       return;
     }
@@ -555,6 +694,13 @@ export function createVideoUpscaler(
     }
   }, { signal });
   video.addEventListener("ended", cancelScheduledFrame, { signal });
+
+  watchHdrDisplayChange((nextIsHdr) => {
+    if (destroyed || !enabled || !engine || backend !== "webgpu") return;
+    if (Boolean(hdrPost) === nextIsHdr) return;
+    teardownSession();
+    evaluatePlaybackState();
+  }, signal);
 
   const applyStyleWeights = (targetStyle: UpscaleStyle) => {
     if (!enabled || !engine) return;
@@ -588,6 +734,15 @@ export function createVideoUpscaler(
               switchNetwork(network: "anime4k/cnn-2x-m", weights: unknown): void;
             }
           ).switchNetwork("anime4k/cnn-2x-m", weights);
+        }
+        if (hdrPost) {
+          const label =
+            targetStyle === "an" ? "AI + HDR · Anime" : "AI + HDR · Live";
+          hdrStatusLabel = label;
+          if (isOverlayVisible) {
+            statusEmittedForSession = true;
+            options.onStatus?.(label);
+          }
         }
         renderSingleFrame(seq);
       })

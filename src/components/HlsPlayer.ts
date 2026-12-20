@@ -6,6 +6,7 @@ import {
 } from "../api";
 import { stripM3u8Ads } from "../m3u8Filter";
 import type { DanmakuTuple } from "../types";
+import { isDesktopPointerEnvironment } from "../utils";
 import {
   createDanmakuOverlay,
   DanmakuOverlayController,
@@ -32,6 +33,7 @@ import {
 import {
   createVideoUpscaler,
   isDesktopUpscaleSupported,
+  isMobileWebGpuTestSupported,
   readUpscalePreference,
   VideoUpscalerController,
   writeUpscalePreference,
@@ -455,10 +457,35 @@ export function createHlsPlayer(
   let controls: PlayerControlsController | null = null;
   const desktopDanmaku = isDesktopDanmakuSupported();
   const desktopUpscale = isDesktopUpscaleSupported();
+  const isMobileUpscaleTest =
+    isMobileWebGpuTestSupported() && !isDesktopPointerEnvironment();
   const desktopSeekPreview = isDesktopSeekPreviewSupported();
   let danmakuActive = Boolean(options.danmakuEnabled);
-  let isUpscaleMode = desktopUpscale ? readUpscalePreference() : false;
+  let isUpscaleMode =
+    desktopUpscale && !isMobileUpscaleTest ? readUpscalePreference() : false;
   let resumeUpscaleAfterPip = false;
+  let upscaleToastEl: HTMLDivElement | null = null;
+  let upscaleToastTimer: ReturnType<typeof setTimeout> | null = null;
+  let corsBlocked = false;
+
+  const showUpscaleToast = (message: string) => {
+    if (destroyed || !message) return;
+    if (!upscaleToastEl) {
+      upscaleToastEl = document.createElement("div");
+      upscaleToastEl.className = "player-upscale-toast";
+      upscaleToastEl.setAttribute("aria-hidden", "true");
+      container.appendChild(upscaleToastEl);
+    }
+    upscaleToastEl.textContent = message;
+    upscaleToastEl.classList.add("is-visible");
+    if (upscaleToastTimer !== null) {
+      clearTimeout(upscaleToastTimer);
+    }
+    upscaleToastTimer = setTimeout(() => {
+      upscaleToastTimer = null;
+      upscaleToastEl?.classList.remove("is-visible");
+    }, 2600);
+  };
   let isContainerFullscreen = false;
   let exitingAllFullscreen = false;
 
@@ -707,11 +734,15 @@ export function createHlsPlayer(
     if (destroyed || !upscaler || isPipActive()) return;
     resumeUpscaleAfterPip = false;
     if (isUpscaleMode) {
-      writeUpscalePreference(false);
+      if (!isMobileUpscaleTest) writeUpscalePreference(false);
       disableUpscale();
     } else {
+      if (corsBlocked) {
+        showUpscaleToast("AI · CORS blocked on this server");
+        return;
+      }
       isUpscaleMode = true;
-      writeUpscalePreference(true);
+      if (!isMobileUpscaleTest) writeUpscalePreference(true);
       upscaler.setEnabled(true);
       controls?.syncState();
     }
@@ -742,15 +773,18 @@ export function createHlsPlayer(
         if (destroyed) return;
         if (
           !triedDirectCors &&
+          !corsBlocked &&
           !isHttpOnHttps &&
           !alreadyProxied
         ) {
           triedDirectCors = true;
           pendingSeek = video.currentTime || pendingSeek;
           video.crossOrigin = "anonymous";
-          void startPlayback();
+          void startPlayback(playbackEstablished);
           return;
         }
+        corsBlocked = true;
+        showUpscaleToast("AI · CORS blocked");
         disableUpscale();
       },
       onDisable: () => {
@@ -759,6 +793,9 @@ export function createHlsPlayer(
           container.classList.remove("is-upscaling");
           controls?.syncState();
         }
+      },
+      onStatus: (status) => {
+        showUpscaleToast(status);
       },
     });
   }
@@ -967,9 +1004,11 @@ export function createHlsPlayer(
     () => {
       if (destroyed || hls !== null) return;
       if (triedDirectCors && video.crossOrigin) {
+        corsBlocked = true;
         pendingSeek = video.currentTime || pendingSeek;
         video.removeAttribute("crossorigin");
         video.crossOrigin = null;
+        showUpscaleToast("AI · CORS blocked");
         disableUpscale();
         void startPlayback(playbackEstablished);
         return;
@@ -1253,6 +1292,17 @@ export function createHlsPlayer(
         ? effectiveSrc
         : buildVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth);
       if (destroyed || gen !== playbackGen) return;
+      if (
+        isUpscaleMode &&
+        isMobileUpscaleTest &&
+        !corsBlocked &&
+        !isHttpOnHttps &&
+        !alreadyProxied &&
+        !video.crossOrigin
+      ) {
+        triedDirectCors = true;
+        video.crossOrigin = "anonymous";
+      }
       video.src = resolvedNativeSrc;
       if (typeof video.load === "function") {
         video.load();
@@ -1523,6 +1573,14 @@ export function createHlsPlayer(
       surround = null;
       upscaler?.destroy();
       upscaler = null;
+      if (upscaleToastTimer !== null) {
+        clearTimeout(upscaleToastTimer);
+        upscaleToastTimer = null;
+      }
+      if (upscaleToastEl) {
+        upscaleToastEl.remove();
+        upscaleToastEl = null;
+      }
       container.classList.remove("is-upscaling", "is-controls-visible");
       exitActivePip();
       destroyHlsInstance();
