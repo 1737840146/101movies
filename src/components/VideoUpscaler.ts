@@ -176,6 +176,9 @@ export function createVideoUpscaler(
 
   let canvas: HTMLCanvasElement | null = null;
   let scratchCanvas: HTMLCanvasElement | null = null;
+  let mobileFrameCanvas: HTMLCanvasElement | null = null;
+  let mobileFrameCtx: CanvasRenderingContext2D | null = null;
+  let mobileFrameProbed = false;
   let hdrPost: HdrPostProcessorController | null = null;
   let engine: UpscaleEngine | null = null;
   let gpuDevice: any = null;
@@ -244,9 +247,13 @@ export function createVideoUpscaler(
     backend = null;
     hdrStatusLabel = "";
     statusEmittedForSession = false;
+    mobileFrameProbed = false;
 
     const finalize = () => {
       if (activeEngine) {
+        try {
+          (activeEngine as any).context?.context?.unconfigure?.();
+        } catch {}
         try {
           (activeEngine as any).context?.cleanup?.();
         } catch {}
@@ -263,12 +270,24 @@ export function createVideoUpscaler(
           activeScratchCanvas.height = 1;
         } catch {}
       }
+      if (mobileFrameCanvas && !engine) {
+        try {
+          mobileFrameCanvas.width = 1;
+          mobileFrameCanvas.height = 1;
+        } catch {}
+        mobileFrameCanvas = null;
+        mobileFrameCtx = null;
+      }
       if (activeGpu) {
         try {
           activeGpu.destroy?.();
         } catch {}
       }
       if (activeCanvas) {
+        try {
+          activeCanvas.width = 1;
+          activeCanvas.height = 1;
+        } catch {}
         activeCanvas.remove();
       }
     };
@@ -278,6 +297,53 @@ export function createVideoUpscaler(
     } else {
       finalize();
     }
+  };
+
+  const captureMobileBitmap = async (): Promise<{
+    bitmap: ImageBitmap;
+    outW: number;
+    outH: number;
+  }> => {
+    const rawW = video.videoWidth;
+    const rawH = video.videoHeight;
+    // Cap iPhone test input at <= 960px wide so output stays 1080p (1 tile, ~75-80% less GPU RAM).
+    const srcW = rawW > 960 ? Math.max(2, Math.round(rawW / 2)) : rawW;
+    const srcH = rawW > 960 ? Math.max(2, Math.round(rawH / 2)) : rawH;
+    if (!mobileFrameCanvas) {
+      mobileFrameCanvas = document.createElement("canvas");
+    }
+    if (mobileFrameCanvas.width !== srcW || mobileFrameCanvas.height !== srcH) {
+      mobileFrameCanvas.width = srcW;
+      mobileFrameCanvas.height = srcH;
+      mobileFrameCtx = mobileFrameCanvas.getContext("2d");
+    } else if (!mobileFrameCtx) {
+      mobileFrameCtx = mobileFrameCanvas.getContext("2d");
+    }
+    if (!mobileFrameCtx) {
+      throw new Error("2D canvas unavailable");
+    }
+    mobileFrameCtx.drawImage(video, 0, 0, srcW, srcH);
+    if (!mobileFrameProbed) {
+      const sample = mobileFrameCtx.getImageData(
+        Math.floor(srcW / 2),
+        Math.floor(srcH / 2),
+        4,
+        4
+      ).data;
+      let allZero = true;
+      for (let i = 0; i < sample.length; i += 4) {
+        if (sample[i] > 0 || sample[i + 1] > 0 || sample[i + 2] > 0) {
+          allZero = false;
+          break;
+        }
+      }
+      if (allZero && video.currentTime > 1) {
+        options.onStatus?.("AI · iOS HLS frame blank");
+      }
+      mobileFrameProbed = true;
+    }
+    const bitmap = await createImageBitmap(mobileFrameCanvas);
+    return { bitmap, outW: srcW * 2, outH: srcH * 2 };
   };
 
   const renderSingleFrame = (seq: number) => {
@@ -314,7 +380,75 @@ export function createVideoUpscaler(
     const activeHdrPost = hdrPost;
 
     let renderPromise: Promise<void>;
-    if (activeHdrPost) {
+    if (isMobileTest) {
+      let pendingBitmap: ImageBitmap | null = null;
+      renderPromise = captureMobileBitmap()
+        .then(({ bitmap, outW, outH }) => {
+          pendingBitmap = bitmap;
+          if (
+            destroyed ||
+            !enabled ||
+            seq !== sessionSeq ||
+            !currentCanvas.isConnected
+          ) {
+            return;
+          }
+          if (activeHdrPost) {
+            if (activeHdrPost !== hdrPost) return;
+            const upscaledTex = activeHdrPost.ensureOutputTexture(outW, outH);
+            if (!upscaledTex) return;
+            return (currentEngine as any)
+              .render(bitmap, { output: upscaledTex })
+              .then(() => {
+                if (
+                  !destroyed &&
+                  enabled &&
+                  seq === sessionSeq &&
+                  currentCanvas.isConnected &&
+                  activeHdrPost === hdrPost
+                ) {
+                  activeHdrPost.render(upscaledTex, style);
+                  if (!currentCanvas.classList.contains("is-ready")) {
+                    currentCanvas.classList.add("is-ready");
+                  }
+                  notifyActive(true);
+                  if (!statusEmittedForSession) {
+                    statusEmittedForSession = true;
+                    const label =
+                      style === "an" ? "AI + HDR · Anime" : "AI + HDR · Live";
+                    hdrStatusLabel = label;
+                    options.onStatus?.(label);
+                  }
+                }
+              });
+          }
+          return currentEngine.render(bitmap).then(() => {
+            if (
+              !destroyed &&
+              enabled &&
+              seq === sessionSeq &&
+              currentCanvas.isConnected
+            ) {
+              if (!currentCanvas.classList.contains("is-ready")) {
+                currentCanvas.classList.add("is-ready");
+              }
+              notifyActive(true);
+              if (!statusEmittedForSession && hdrStatusLabel) {
+                statusEmittedForSession = true;
+                options.onStatus?.(hdrStatusLabel);
+              }
+            }
+          });
+        })
+        .finally(() => {
+          if (pendingBitmap) {
+            try {
+              pendingBitmap.close();
+            } catch {}
+            pendingBitmap = null;
+          }
+        });
+    } else if (activeHdrPost) {
       const outW = video.videoWidth * 2;
       const outH = video.videoHeight * 2;
       const upscaledTex = activeHdrPost.ensureOutputTexture(outW, outH);

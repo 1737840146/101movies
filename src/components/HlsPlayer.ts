@@ -1008,8 +1008,10 @@ export function createHlsPlayer(
         pendingSeek = video.currentTime || pendingSeek;
         video.removeAttribute("crossorigin");
         video.crossOrigin = null;
-        showUpscaleToast("AI · CORS blocked");
-        disableUpscale();
+        if (isUpscaleMode) {
+          showUpscaleToast("AI · CORS blocked");
+          disableUpscale();
+        }
         void startPlayback(playbackEstablished);
         return;
       }
@@ -1293,7 +1295,6 @@ export function createHlsPlayer(
         : buildVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth);
       if (destroyed || gen !== playbackGen) return;
       if (
-        isUpscaleMode &&
         isMobileUpscaleTest &&
         !corsBlocked &&
         !isHttpOnHttps &&
